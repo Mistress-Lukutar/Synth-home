@@ -131,12 +131,15 @@
           </template>
 
           <!-- Power meter telemetry (Analog Input / Metering / Electrical
-               Measurement): watts, energy, voltage, current -->
-          <div v-if="hasMetering(ep)" class="metering-row">
+               Measurement / Xiaomi heartbeat): watts, energy, V, A, temp -->
+          <div v-if="hasTelemetry(ep)" class="metering-row">
             <span v-if="getState(ep.id, 'power_w') !== undefined" class="metric metric-power">
               {{ Number(getState(ep.id, 'power_w')).toFixed(1) }} W
             </span>
-            <span v-if="getState(ep.id, 'energy_wh') !== undefined" class="metric">
+            <span v-if="getState(ep.id, 'energy_kwh') !== undefined" class="metric">
+              {{ Number(getState(ep.id, 'energy_kwh')).toFixed(3) }} kWh
+            </span>
+            <span v-else-if="getState(ep.id, 'energy_wh') !== undefined" class="metric">
               {{ (Number(getState(ep.id, 'energy_wh')) / 1000).toFixed(3) }} kWh
             </span>
             <span v-if="getState(ep.id, 'voltage_v') !== undefined" class="metric">
@@ -144,6 +147,9 @@
             </span>
             <span v-if="getState(ep.id, 'current_ma') !== undefined" class="metric">
               {{ (Number(getState(ep.id, 'current_ma')) / 1000).toFixed(2) }} A
+            </span>
+            <span v-if="getState(ep.id, 'temperature_c') !== undefined" class="metric">
+              {{ getState(ep.id, 'temperature_c') }} °C
             </span>
           </div>
         </div>
@@ -281,11 +287,20 @@ function hasCluster(ep: any, clusterId: number): boolean {
   return (ep.clusters || []).includes(clusterId)
 }
 
-// A power meter shows telemetry chips instead of (or beside) lamp controls:
-// Analog Input (watts), Metering (energy), Electrical Measurement (V/A).
-function hasMetering(ep: any): boolean {
-  const clusters = ep.clusters || []
-  return clusters.includes(12) || clusters.includes(1794) || clusters.includes(2820)
+// Telemetry chips render from reported state keys, not from the cluster
+// list: power meters (Analog Input / Metering / Electrical Measurement) and
+// Xiaomi heartbeat fields all land in the same state namespace.
+const TELEMETRY_KEYS = [
+  'power_w',
+  'energy_kwh',
+  'energy_wh',
+  'voltage_v',
+  'current_ma',
+  'temperature_c',
+]
+
+function hasTelemetry(ep: any): boolean {
+  return TELEMETRY_KEYS.some((key) => getState(ep.id, key) !== undefined)
 }
 
 function getState(epId: number, key: string): any {

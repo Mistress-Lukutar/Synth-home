@@ -588,9 +588,6 @@ class HubService:
                     )
                 except (ValueError, TypeError):
                     continue
-                # Xiaomi private cluster reports are liveness noise.
-                if cluster_id == 0xFCC0:
-                    continue
                 await self._state_manager.apply_state_change(
                     ieee, endpoint_id, cluster_id, attr_id, value
                 )
@@ -601,8 +598,6 @@ class HubService:
             attr_id = data.get("attr_id")
             value = data.get("value")
             if cluster_id is not None and attr_id is not None and value is not None:
-                if cluster_id == 0xFCC0:
-                    return
                 await self._state_manager.apply_state_change(
                     ieee, endpoint_id, cluster_id, attr_id, value
                 )

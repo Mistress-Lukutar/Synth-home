@@ -591,6 +591,34 @@ class DeviceStateManager:
                 # Electrical Measurement RMS current: milliamps as reported.
                 ep_state["current_ma"] = int(value)
                 cached_updates["current_ma"] = ep_state["current_ma"]
+        elif cluster_id == 0xFCC0:
+            # Xiaomi heartbeat fields decoded by the firmware (attribute id
+            # equals the TLV element id); scalings per device class.
+            if attr_id == 0x0003:
+                ep_state["temperature_c"] = int(value)
+                cached_updates["temperature_c"] = ep_state["temperature_c"]
+            elif attr_id == 0x0005:
+                # Element 5 counts from 1: store the real outage count.
+                ep_state["power_outages"] = max(int(value) - 1, 0)
+                cached_updates["power_outages"] = ep_state["power_outages"]
+            elif attr_id == 0x0095:
+                if isinstance(value, float):
+                    ep_state["energy_kwh"] = round(float(value), 3)
+                    cached_updates["energy_kwh"] = ep_state["energy_kwh"]
+                else:
+                    ep_state["energy_wh"] = int(value)
+                    cached_updates["energy_wh"] = ep_state["energy_wh"]
+            elif attr_id == 0x0096:
+                # Element 150 travels in 0.1 V units.
+                ep_state["voltage_v"] = round(float(value) * 0.1, 1)
+                cached_updates["voltage_v"] = ep_state["voltage_v"]
+            elif attr_id == 0x0097:
+                # Element 151 travels in milliamps.
+                ep_state["current_ma"] = int(value)
+                cached_updates["current_ma"] = ep_state["current_ma"]
+            elif attr_id == 0x0098:
+                ep_state["power_w"] = round(float(value), 1)
+                cached_updates["power_w"] = ep_state["power_w"]
 
     @staticmethod
     def _cache_static_attr_in_endpoints(

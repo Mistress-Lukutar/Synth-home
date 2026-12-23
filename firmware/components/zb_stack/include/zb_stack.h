@@ -24,7 +24,8 @@ typedef void (*zb_stack_attribute_report_cb_t)(uint16_t short_addr,
                                                uint16_t cluster_id,
                                                uint16_t attr_id,
                                                const void *value,
-                                               uint8_t  type);
+                                               uint8_t  type,
+                                               uint16_t size);
 
 typedef void (*zb_stack_read_attr_resp_cb_t)(uint16_t short_addr,
                                              uint64_t ieee_addr,
@@ -32,7 +33,8 @@ typedef void (*zb_stack_read_attr_resp_cb_t)(uint16_t short_addr,
                                              uint16_t cluster_id,
                                              uint16_t attr_id,
                                              const void *value,
-                                             uint8_t  type);
+                                             uint8_t  type,
+                                             uint16_t size);
 
 esp_err_t zb_stack_init(void);
 esp_err_t zb_stack_start_network(void);

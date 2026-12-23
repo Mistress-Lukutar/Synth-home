@@ -129,6 +129,7 @@ static esp_err_t zb_attribute_reporting_handler(const esp_zb_zcl_report_attr_mes
     uint16_t attr_id    = message->attribute.id;
     uint8_t  type       = zb_type_to_simple_type(message->attribute.data.type);
     const void *value   = message->attribute.data.value;
+    uint16_t size       = message->attribute.data.size;
 
     ESP_LOGD(TAG, "Attribute report from 0x%04x, ep %d, cluster 0x%04x, attr 0x%04x, type %d",
              short_addr, src_ep, cluster_id, attr_id, type);
@@ -136,7 +137,8 @@ static esp_err_t zb_attribute_reporting_handler(const esp_zb_zcl_report_attr_mes
     if (s_report_cb) {
         esp_zb_ieee_addr_t ieee_addr = {0};
         if (esp_zb_ieee_address_by_short(short_addr, ieee_addr) == ESP_OK) {
-            s_report_cb(short_addr, *((uint64_t *)ieee_addr), src_ep, cluster_id, attr_id, value, type);
+            s_report_cb(short_addr, *((uint64_t *)ieee_addr), src_ep, cluster_id,
+                        attr_id, value, type, size);
         } else {
             ESP_LOGW(TAG, "Failed to resolve IEEE for short 0x%04x", short_addr);
         }
@@ -169,12 +171,14 @@ static esp_err_t zb_read_attr_resp_handler(const esp_zb_zcl_cmd_read_attr_resp_m
             uint16_t attr_id = var->attribute.id;
             uint8_t type = zb_type_to_simple_type(var->attribute.data.type);
             const void *value = var->attribute.data.value;
+            uint16_t size = var->attribute.data.size;
 
             ESP_LOGD(TAG, "Read attr resp from 0x%04x, ep %d, cluster 0x%04x, attr 0x%04x, type %d",
                      short_addr, src_ep, cluster_id, attr_id, type);
 
             if (s_read_attr_cb && ieee != 0) {
-                s_read_attr_cb(short_addr, ieee, src_ep, cluster_id, attr_id, value, type);
+                s_read_attr_cb(short_addr, ieee, src_ep, cluster_id, attr_id,
+                               value, type, size);
             }
         }
         var = var->next;

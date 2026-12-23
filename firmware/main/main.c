@@ -13,6 +13,7 @@
 #include "zb_device_mgr.h"
 #include "zb_clusters.h"
 #include "zb_cmd_tracker.h"
+#include "zb_xiaomi.h"
 #include "serial_api.h"
 
 static const char *TAG = "main";
@@ -47,18 +48,24 @@ static void reporting_reconfig_task(void *arg)
 static void on_attribute_report(uint16_t short_addr, uint64_t ieee_addr,
                                 uint8_t endpoint, uint16_t cluster_id,
                                 uint16_t attr_id, const void *value,
-                                uint8_t type)
+                                uint8_t type, uint16_t size)
 {
 	(void)short_addr;
 
-	/* Xiaomi private cluster reports are liveness noise, not UI state. */
-	if (cluster_id == 0xFCC0) {
-		zb_device_mgr_touch_last_seen(ieee_addr);
-		return;
+	zb_device_mgr_touch_last_seen(ieee_addr);
+
+	/* Xiaomi private cluster: heartbeats are decoded into plain state
+	 * changes; simple attributes of the cluster pass through as-is. */
+	if (cluster_id == ZB_XIAOMI_CLUSTER_ID) {
+		zb_xiaomi_handle_report(ieee_addr, endpoint, attr_id,
+					(const uint8_t *)value, size);
+		if (attr_id == ZB_XIAOMI_ATTR_HEARTBEAT_1 ||
+		    attr_id == ZB_XIAOMI_ATTR_HEARTBEAT_2) {
+			return;
+		}
 	}
 
 	zb_cmd_tracker_on_report(ieee_addr, cluster_id, attr_id, value, type);
-	zb_device_mgr_touch_last_seen(ieee_addr);
 
 	com_state_change_t chg = {0};
 	snprintf(chg.cluster, sizeof(chg.cluster), "0x%04X", cluster_id);
@@ -114,8 +121,18 @@ static void on_attribute_report(uint16_t short_addr, uint64_t ieee_addr,
 static void on_read_attr_resp(uint16_t short_addr, uint64_t ieee_addr,
                               uint8_t endpoint, uint16_t cluster_id,
                               uint16_t attr_id, const void *value,
-                              uint8_t type)
+                              uint8_t type, uint16_t size)
 {
+	/* Heartbeat TLV strings are decoded, not emitted raw. */
+	if (cluster_id == ZB_XIAOMI_CLUSTER_ID &&
+	    (attr_id == ZB_XIAOMI_ATTR_HEARTBEAT_1 ||
+	     attr_id == ZB_XIAOMI_ATTR_HEARTBEAT_2)) {
+		zb_device_mgr_touch_last_seen(ieee_addr);
+		zb_xiaomi_handle_report(ieee_addr, endpoint, attr_id,
+					(const uint8_t *)value, size);
+		return;
+	}
+
 	zb_cmd_tracker_on_report(ieee_addr, cluster_id, attr_id, value, type);
 	zb_device_mgr_touch_last_seen(ieee_addr);
 	zb_device_mgr_handle_read_attr_resp(short_addr, ieee_addr, endpoint,
