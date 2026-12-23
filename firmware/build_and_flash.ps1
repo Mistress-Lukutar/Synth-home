@@ -279,7 +279,13 @@ function Publish-DistArtifacts {
         port     = '/dev/ttyACM0'
         files    = $files
     }
-    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $distDir 'manifest.json') -Encoding UTF8
+    # Write without BOM: the raspberry-side json parser rejects a BOM.
+    $manifestPath = Join-Path $distDir 'manifest.json'
+    [System.IO.File]::WriteAllText(
+        $manifestPath,
+        ($manifest | ConvertTo-Json -Depth 5),
+        (New-Object System.Text.UTF8Encoding($false))
+    )
     Write-Host "Published firmware/dist artifacts for commit $commit (dirty=$dirty)" -ForegroundColor Green
 }
 

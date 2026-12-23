@@ -38,11 +38,12 @@ if [ ! -f "$MANIFEST" ]; then
 fi
 
 # The artifacts are valid at $TARGET_SHA when the manifest commit is an
-# ancestor of it and no firmware source (outside dist/) changed in between:
-# dist/ is always committed one commit after the build that produced it.
-MANIFEST_COMMIT=$(python3 -c "import json; print(json.load(open('$MANIFEST'))['commit'])")
+# ancestor of it and no firmware source changed in between (dist/ and the
+# build script itself do not affect the binary).
+MANIFEST_COMMIT=$(python3 -c "import json; print(json.load(open('$MANIFEST', encoding='utf-8-sig'))['commit'])")
 if ! git -C "$REPO" merge-base --is-ancestor "$MANIFEST_COMMIT" "$TARGET_SHA" ||
-   ! git -C "$REPO" diff --quiet "$MANIFEST_COMMIT" "$TARGET_SHA" -- firmware ':(exclude)firmware/dist'; then
+   ! git -C "$REPO" diff --quiet "$MANIFEST_COMMIT" "$TARGET_SHA" -- firmware \
+       ':(exclude)firmware/dist' ':(exclude)firmware/build_and_flash.ps1'; then
     log "dist artifacts are stale at $TARGET_SHA (built at $MANIFEST_COMMIT) - skipping flash"
     exit 1
 fi
@@ -52,15 +53,15 @@ mapfile -t FLASH_FILES < <(python3 - "$MANIFEST" <<'PY'
 import json
 import sys
 
-manifest = json.load(open(sys.argv[1]))
+manifest = json.load(open(sys.argv[1], encoding='utf-8-sig'))
 for item in manifest["files"]:
     print(item["offset"])
     print(item["path"])
 PY
 )
 
-CHIP=$(python3 -c "import json; print(json.load(open('$MANIFEST')).get('chip', 'esp32c6'))")
-PORT=$(python3 -c "import json; print(json.load(open('$MANIFEST')).get('port', '/dev/ttyACM0'))")
+CHIP=$(python3 -c "import json; print(json.load(open('$MANIFEST', encoding='utf-8-sig')).get('chip', 'esp32c6'))")
+PORT=$(python3 -c "import json; print(json.load(open('$MANIFEST', encoding='utf-8-sig')).get('port', '/dev/ttyACM0'))")
 
 log "flashing $TARGET_SHA via $PORT (service stopped during flash)"
 sudo -n systemctl stop "$SERVICE"

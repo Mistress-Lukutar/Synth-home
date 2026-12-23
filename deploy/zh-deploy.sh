@@ -64,9 +64,23 @@ else
     git pull -q --ff-only origin master
 fi
 
+# The Pi network is flaky enough that single-shot pip/npm runs abort the
+# whole deploy; retry a few times before giving up.
+run_with_retry() {
+    local attempt
+    for attempt in 1 2 3; do
+        if "$@"; then
+            return 0
+        fi
+        echo "$(date -Is) step failed (attempt $attempt/3), retrying: $*" >&2
+        sleep 5
+    done
+    return 1
+}
+
 # Reinstall dependencies when packaging changed
 if [ "$FORCE" -eq 1 ] || echo "$CHANGED" | grep -q "WebUI/pyproject.toml"; then
-    "$WEBUI/.venv/bin/pip" install -q -e "$WEBUI"
+    run_with_retry "$WEBUI/.venv/bin/pip" install -q -e "$WEBUI"
 fi
 
 # Run DB migrations when alembic versions changed
@@ -76,7 +90,7 @@ fi
 
 # Rebuild frontend when its sources changed
 if [ "$FORCE" -eq 1 ] || echo "$CHANGED" | grep -qE "WebUI/frontend/"; then
-    (cd "$WEBUI/frontend" && npm ci --no-audit --no-fund && npm run build)
+    run_with_retry bash -c "cd '$WEBUI/frontend' && npm ci --no-audit --no-fund && npm run build"
 fi
 
 # Flash the controller when firmware (or its dist artifacts) changed; zh-flash
