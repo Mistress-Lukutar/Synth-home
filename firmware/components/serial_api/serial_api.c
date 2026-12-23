@@ -408,6 +408,14 @@ static void handle_remove(const char *ieee_str, const char *corr_id)
 	ack_cmd("remove_ack", ieee_str, err, corr_id);
 }
 
+static void handle_reinterview(const char *ieee_str, const char *corr_id)
+{
+	ESP_LOGI(TAG, "handle_reinterview %s", ieee_str);
+	uint64_t ieee = parse_ieee(ieee_str);
+	esp_err_t err = zb_device_mgr_reinterview(ieee);
+	ack_cmd("interview_ack", ieee_str, err, corr_id);
+}
+
 static void handle_ping(const char *ieee_str, const char *corr_id)
 {
 	ESP_LOGD(TAG, "handle_ping %s", ieee_str);
@@ -545,6 +553,10 @@ static void dispatch_command(cJSON *root)
 		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");
 		if (cJSON_IsString(ieee)) handle_remove(ieee->valuestring, corr_id);
 		else ack_missing_field("remove_ack", NULL, corr_id, "ieee");
+	} else if (strcmp(cmd_str, "reinterview") == 0) {
+		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");
+		if (cJSON_IsString(ieee)) handle_reinterview(ieee->valuestring, corr_id);
+		else ack_missing_field("interview_ack", NULL, corr_id, "ieee");
 	} else {
 		send_simple_error("unknown_cmd");
 	}

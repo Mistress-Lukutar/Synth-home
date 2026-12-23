@@ -379,6 +379,18 @@ class HubService:
         )
         return result
 
+    async def reinterview(self, ieee: str) -> Dict[str, Any]:
+        """Ask the firmware to re-interview a device (refresh endpoint list)."""
+        if not self.is_connected():
+            raise HubConnectionError()
+        result = await self._client.send_command(ieee, "reinterview")
+        logger.info(
+            "reinterview_sent",
+            ieee=ieee,
+            correlation_id=result["correlation_id"],
+        )
+        return result
+
     async def fetch_devices(self) -> List[Dict[str, Any]]:
         if not self.is_connected():
             raise HubConnectionError()

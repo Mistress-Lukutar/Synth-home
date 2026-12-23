@@ -50,6 +50,10 @@ const zb_device_record_t *zb_device_mgr_get_all(uint8_t *count);
 
 esp_err_t zb_device_mgr_start_interview(uint64_t ieee);
 
+/* Drop the stored endpoint list and re-run the interview: fixes truncated
+ * cluster lists (ZB_MAX_CLUSTERS_PER_EP) and tables saved on older fw. */
+esp_err_t zb_device_mgr_reinterview(uint64_t ieee);
+
 void zb_device_mgr_on_device_join(uint16_t short_addr, uint64_t ieee_addr,
                                   uint8_t device_type, uint8_t power_source);
 

@@ -150,6 +150,13 @@ static void s_configure_cluster_reports(uint16_t network_addr, uint64_t ieee,
 		{0x0055, ESP_ZB_ZCL_ATTR_TYPE_SINGLE}, /* present value, W */
 	};
 
+	/* Xiaomi private cluster: binding enables heartbeat pushes on newer
+	 * firmware generations; there is nothing to configure-report. */
+	if (cluster_id == 0xFCC0) {
+		zb_cluster_send_bind_req(network_addr, ieee, ep_id, cluster_id);
+		return;
+	}
+
 	const zb_report_attr_t *attrs;
 	size_t attr_count;
 	switch (cluster_id) {
@@ -456,6 +463,23 @@ esp_err_t zb_device_mgr_start_interview(uint64_t ieee)
 	esp_zb_zdo_active_ep_req_param_t req = { .addr_of_interest = dev->network_addr };
 	esp_zb_zdo_active_ep_req(&req, zb_device_mgr_active_ep_cb, NULL);
 	return ESP_OK;
+}
+
+esp_err_t zb_device_mgr_reinterview(uint64_t ieee)
+{
+	xSemaphoreTake(s_mutex, portMAX_DELAY);
+	int idx = s_find_device_index(ieee);
+	if (idx < 0) {
+		xSemaphoreGive(s_mutex);
+		return ESP_ERR_NOT_FOUND;
+	}
+	memset(s_device_table[idx].endpoints, 0,
+	       sizeof(s_device_table[idx].endpoints));
+	s_device_table[idx].endpoint_count = 0;
+	s_save_table();
+	xSemaphoreGive(s_mutex);
+
+	return zb_device_mgr_start_interview(ieee);
 }
 
 static void zb_device_mgr_active_ep_cb(esp_zb_zdp_status_t zdo_status, uint8_t ep_count, uint8_t *ep_id_list, void *user_ctx)

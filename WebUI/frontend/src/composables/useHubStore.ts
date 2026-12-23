@@ -587,6 +587,11 @@ async function pollDevices() {
       if (clusters.includes(2820)) {
         items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x0B04', attribute: '0x0505', attributes: ['0x0505', '0x0508'] })
       }
+      // Xiaomi private cluster heartbeat: polled reads because some
+      // firmware generations only push it when bound.
+      if (clusters.includes(64704)) {
+        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0xFCC0', attribute: '0x00F7', attributes: ['0x00F7', '0xFF01'] })
+      }
     }
     if (endpoints.length === 0) {
       items.push({ ieee: device.ieee, endpoint: 1, cluster: '0x0006', attribute: '0x0000', attributes: ['0x0000'] })

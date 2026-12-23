@@ -81,6 +81,16 @@ async def ping_device(
     return CommandResponse(correlation_id=result["correlation_id"], status=result["status"])
 
 
+@router.post("/api/devices/{ieee}/reinterview", status_code=status.HTTP_202_ACCEPTED, response_model=CommandResponse)
+async def reinterview_device(
+    ieee: str,
+    service: Annotated[HubService, Depends(require_connection)],
+) -> CommandResponse:
+    """Re-run the device interview to refresh its endpoint/cluster list."""
+    result = await service.reinterview(ieee)
+    return CommandResponse(correlation_id=result["correlation_id"], status=result["status"])
+
+
 @router.post("/api/devices/{ieee}/read-attr", status_code=status.HTTP_202_ACCEPTED, response_model=CommandResponse)
 async def read_device_attr(
     ieee: str,
