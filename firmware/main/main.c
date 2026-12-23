@@ -17,6 +17,16 @@
 
 static const char *TAG = "main";
 
+/* Decode up to 6 little-endian bytes (u24/u48 ZCL values) into uint32. */
+static uint32_t s_le_bytes(const uint8_t *data, uint8_t len)
+{
+	uint32_t out = 0;
+	for (uint8_t i = len; i > 0; i--) {
+		out = (out << 8) | data[i - 1];
+	}
+	return out;
+}
+
 /* Reporting policy may change between firmware builds; re-push it to every
  * saved device once the network is up so they do not need a re-pair. */
 static void reporting_reconfig_task(void *arg)
@@ -79,6 +89,18 @@ static void on_attribute_report(uint16_t short_addr, uint64_t ieee_addr,
 	case 5: /* s16 */
 		chg.type = 1; /* int32 */
 		chg.value.i_val = *(const int16_t *)value;
+		break;
+	case 6: /* float */
+		chg.type = 3; /* float */
+		chg.value.f_val = *(const float *)value;
+		break;
+	case 7: /* u24 little-endian */
+		chg.type = 2; /* uint32 */
+		chg.value.u_val = s_le_bytes((const uint8_t *)value, 3);
+		break;
+	case 8: /* u48 little-endian; plugs stay far below 2^32 Wh */
+		chg.type = 2; /* uint32 */
+		chg.value.u_val = s_le_bytes((const uint8_t *)value, 6);
 		break;
 	default:
 		chg.type = 2;

@@ -46,6 +46,16 @@ typedef struct {
 static zb_liveness_entry_t s_liveness_table[ZB_MAX_DEVICES];
 static int64_t s_liveness_last_persist_ms = 0;
 
+/* Decode up to 6 little-endian bytes (u24/u48 ZCL values) into uint32. */
+static uint32_t s_le_bytes(const uint8_t *data, uint8_t len)
+{
+	uint32_t out = 0;
+	for (uint8_t i = len; i > 0; i--) {
+		out = (out << 8) | data[i - 1];
+	}
+	return out;
+}
+
 static int s_find_device_index(uint64_t ieee)
 {
 	for (int i = 0; i < ZB_MAX_DEVICES; i++) {
@@ -82,44 +92,100 @@ static void zb_device_mgr_simple_desc_cb(esp_zb_zdp_status_t zdo_status, esp_zb_
 /* Internal helpers                                                           */
 /* -------------------------------------------------------------------------- */
 
+typedef struct {
+	uint16_t attr_id;
+	uint8_t  attr_type;
+} zb_report_attr_t;
+
+/* Reportable-change defaults per attribute type. Integer controls keep the
+ * historical delta of 1 (see the policy comment in zb_clusters.c); the wide
+ * telemetry types report on any change. */
+static const uint8_t  s_delta_u8  = 1;    /* reportable change for u8 */
+static const uint16_t s_delta_u16 = 1;    /* reportable change for u16 */
+static const float    s_delta_f   = 0.0f; /* reportable change for single */
+static const uint8_t  s_delta_u48[6] = {0}; /* reportable change for u48 */
+
+static const void *s_default_reportable_change(uint8_t attr_type)
+{
+	switch (attr_type) {
+	case ESP_ZB_ZCL_ATTR_TYPE_SINGLE:
+		return &s_delta_f;
+	case ESP_ZB_ZCL_ATTR_TYPE_U24:
+	case ESP_ZB_ZCL_ATTR_TYPE_U48:
+		return s_delta_u48;
+	default:
+		return (attr_type == ESP_ZB_ZCL_ATTR_TYPE_U16 ||
+			attr_type == ESP_ZB_ZCL_ATTR_TYPE_S16) ?
+			(void *)&s_delta_u16 : (void *)&s_delta_u8;
+	}
+}
+
 static void s_configure_cluster_reports(uint16_t network_addr, uint64_t ieee,
                                         uint8_t ep_id, uint16_t cluster_id)
 {
+	static const zb_report_attr_t on_off_attrs[] = {
+		{0x0000, ESP_ZB_ZCL_ATTR_TYPE_BOOL},
+	};
+	static const zb_report_attr_t level_attrs[] = {
+		{0x0000, ESP_ZB_ZCL_ATTR_TYPE_U8},
+	};
+	static const zb_report_attr_t color_attrs[] = {
+		{0x0000, ESP_ZB_ZCL_ATTR_TYPE_U8},
+		{0x0001, ESP_ZB_ZCL_ATTR_TYPE_U8},
+		{0x0003, ESP_ZB_ZCL_ATTR_TYPE_U16},
+		{0x0004, ESP_ZB_ZCL_ATTR_TYPE_U16},
+		{0x0007, ESP_ZB_ZCL_ATTR_TYPE_U16},
+		{0x0008, ESP_ZB_ZCL_ATTR_TYPE_U8},
+	};
+	/* Power meters (e.g. Aqara H2 plug): voltage/current on Electrical
+	 * Measurement, energy on Metering, live power on Analog Input EP. */
+	static const zb_report_attr_t em_attrs[] = {
+		{0x0505, ESP_ZB_ZCL_ATTR_TYPE_U16}, /* RMS voltage, V */
+		{0x0508, ESP_ZB_ZCL_ATTR_TYPE_U16}, /* RMS current, mA */
+	};
+	static const zb_report_attr_t metering_attrs[] = {
+		{0x0000, ESP_ZB_ZCL_ATTR_TYPE_U48}, /* current summation, Wh */
+	};
+	static const zb_report_attr_t analog_input_attrs[] = {
+		{0x0055, ESP_ZB_ZCL_ATTR_TYPE_SINGLE}, /* present value, W */
+	};
+
+	const zb_report_attr_t *attrs;
+	size_t attr_count;
 	switch (cluster_id) {
 	case 0x0006:
-		zb_cluster_send_bind_req(network_addr, ieee, ep_id, cluster_id);
-		zb_cluster_send_configure_reporting(network_addr, ep_id, cluster_id,
-						    0x0000,
-						    ESP_ZB_ZCL_ATTR_TYPE_BOOL);
+		attrs = on_off_attrs;
+		attr_count = sizeof(on_off_attrs) / sizeof(on_off_attrs[0]);
 		break;
 	case 0x0008:
-		zb_cluster_send_bind_req(network_addr, ieee, ep_id, cluster_id);
-		zb_cluster_send_configure_reporting(network_addr, ep_id, cluster_id,
-						    0x0000,
-						    ESP_ZB_ZCL_ATTR_TYPE_U8);
+		attrs = level_attrs;
+		attr_count = sizeof(level_attrs) / sizeof(level_attrs[0]);
 		break;
-	case 0x0300: {
-		zb_cluster_send_bind_req(network_addr, ieee, ep_id, cluster_id);
-		static const struct {
-			uint16_t attr_id;
-			uint8_t  attr_type;
-		} color_attrs[] = {
-			{0x0000, ESP_ZB_ZCL_ATTR_TYPE_U8},
-			{0x0001, ESP_ZB_ZCL_ATTR_TYPE_U8},
-			{0x0003, ESP_ZB_ZCL_ATTR_TYPE_U16},
-			{0x0004, ESP_ZB_ZCL_ATTR_TYPE_U16},
-			{0x0007, ESP_ZB_ZCL_ATTR_TYPE_U16},
-			{0x0008, ESP_ZB_ZCL_ATTR_TYPE_U8},
-		};
-		for (size_t i = 0; i < sizeof(color_attrs) / sizeof(color_attrs[0]); i++) {
-			zb_cluster_send_configure_reporting(network_addr, ep_id, cluster_id,
-						    color_attrs[i].attr_id,
-						    color_attrs[i].attr_type);
-		}
+	case 0x0300:
+		attrs = color_attrs;
+		attr_count = sizeof(color_attrs) / sizeof(color_attrs[0]);
 		break;
-	}
+	case 0x0B04:
+		attrs = em_attrs;
+		attr_count = sizeof(em_attrs) / sizeof(em_attrs[0]);
+		break;
+	case 0x0702:
+		attrs = metering_attrs;
+		attr_count = sizeof(metering_attrs) / sizeof(metering_attrs[0]);
+		break;
+	case 0x000C:
+		attrs = analog_input_attrs;
+		attr_count = sizeof(analog_input_attrs) / sizeof(analog_input_attrs[0]);
+		break;
 	default:
-		break;
+		return;
+	}
+
+	zb_cluster_send_bind_req(network_addr, ieee, ep_id, cluster_id);
+	for (size_t i = 0; i < attr_count; i++) {
+		zb_cluster_send_configure_reporting(network_addr, ep_id, cluster_id,
+						    attrs[i].attr_id, attrs[i].attr_type,
+						    s_default_reportable_change(attrs[i].attr_type));
 	}
 }
 
@@ -533,6 +599,9 @@ void zb_device_mgr_handle_read_attr_resp(uint16_t short_addr, uint64_t ieee,
 	case 3: chg.type = 2; chg.value.u_val = (uint32_t)(*(const uint64_t *)value); break;
 	case 4: chg.type = 0; chg.value.b_val = *(const bool *)value; break;
 	case 5: chg.type = 1; chg.value.i_val = *(const int16_t *)value; break;
+	case 6: chg.type = 3; chg.value.f_val = *(const float *)value; break;
+	case 7: chg.type = 2; chg.value.u_val = s_le_bytes((const uint8_t *)value, 3); break;
+	case 8: chg.type = 2; chg.value.u_val = s_le_bytes((const uint8_t *)value, 6); break;
 	default: chg.type = 2; chg.value.u_val = 0; break;
 	}
 	com_pipeline_emit_state_change(ieee, &chg);

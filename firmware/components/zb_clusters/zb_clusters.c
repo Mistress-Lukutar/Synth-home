@@ -694,7 +694,8 @@ esp_err_t zb_cluster_send_bind_req(uint16_t network_addr, uint64_t ieee_addr,
 
 esp_err_t zb_cluster_send_configure_reporting(uint16_t network_addr, uint8_t ep_id,
                                               uint16_t cluster_id, uint16_t attr_id,
-                                              uint8_t attr_type)
+                                              uint8_t attr_type,
+                                              const void *reportable_change)
 {
 	/*
 	 * Reporting policy: push changes at most once per second and refresh at
@@ -711,9 +712,11 @@ esp_err_t zb_cluster_send_configure_reporting(uint16_t network_addr, uint8_t ep_
 
 	uint8_t reportable_u8 = 1;
 	uint16_t reportable_u16 = 1;
-	void *reportable_change =
-		(attr_type == ESP_ZB_ZCL_ATTR_TYPE_U16) ?
-		(void *)&reportable_u16 : (void *)&reportable_u8;
+	if (reportable_change == NULL) {
+		reportable_change =
+			(attr_type == ESP_ZB_ZCL_ATTR_TYPE_U16) ?
+			(void *)&reportable_u16 : (void *)&reportable_u8;
+	}
 
 	esp_zb_zcl_config_report_record_t record = {
 		.direction = ESP_ZB_ZCL_REPORT_DIRECTION_SEND,
@@ -721,7 +724,7 @@ esp_err_t zb_cluster_send_configure_reporting(uint16_t network_addr, uint8_t ep_
 		.attrType = attr_type,
 		.min_interval = min_interval,
 		.max_interval = max_interval,
-		.reportable_change = reportable_change,
+		.reportable_change = (void *)reportable_change,
 	};
 
 	esp_zb_zcl_config_report_cmd_t cmd_req = {

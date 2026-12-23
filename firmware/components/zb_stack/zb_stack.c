@@ -73,6 +73,12 @@ static uint8_t zb_type_to_simple_type(uint8_t zb_type)
         return 3; /* u64 */
     case ESP_ZB_ZCL_ATTR_TYPE_S16:
         return 5; /* s16 */
+    case ESP_ZB_ZCL_ATTR_TYPE_SINGLE:
+        return 6; /* float */
+    case ESP_ZB_ZCL_ATTR_TYPE_U24:
+        return 7; /* u24 */
+    case ESP_ZB_ZCL_ATTR_TYPE_U48:
+        return 8; /* u48 */
     default:
         return 0xFF; /* unknown */
     }
@@ -415,6 +421,28 @@ static void zb_stack_task(void *pvParameters)
     if (color_client != NULL) {
         esp_zb_cluster_list_add_color_control_cluster(cluster_list, color_client,
                                                       ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
+    }
+    /* Telemetry clients: power meters (Analog Input / Metering / Electrical
+     * Measurement) need client descriptors too, otherwise reads and
+     * configure-reporting for those clusters fail instantly. */
+    esp_zb_attribute_list_t *analog_input_client =
+        esp_zb_analog_input_cluster_create(NULL);
+    if (analog_input_client != NULL) {
+        esp_zb_cluster_list_add_analog_input_cluster(cluster_list, analog_input_client,
+                                                     ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
+    }
+    esp_zb_attribute_list_t *metering_client = esp_zb_metering_cluster_create(NULL);
+    if (metering_client != NULL) {
+        esp_zb_cluster_list_add_metering_cluster(cluster_list, metering_client,
+                                                 ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
+    }
+    /* Electrical Measurement has no cluster creator in esp-zigbee-lib 2.x;
+     * a bare custom attribute list is enough for the client descriptor. */
+    esp_zb_attribute_list_t *electrical_meas_client =
+        esp_zb_zcl_attr_list_create(0x0B04);
+    if (electrical_meas_client != NULL) {
+        esp_zb_cluster_list_add_custom_cluster(cluster_list, electrical_meas_client,
+                                               ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
     }
 
     esp_zb_ep_list_t *ep_list = esp_zb_ep_list_create();
