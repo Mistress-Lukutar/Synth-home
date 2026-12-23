@@ -481,7 +481,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                 NodePortMeta(name="trigger", label="Trigger", type="trigger"),
             ],
             config_fields=[
-                NodeConfigField(name="time", label="Time", type="text", default="08:00"),
+                NodeConfigField(name="time", label="Time", type="time", default="08:00"),
                 NodeConfigField(name="days", label="Days", type="text", default="mon,tue,wed,thu,fri,sat,sun"),
             ],
         ),

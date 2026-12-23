@@ -8,6 +8,7 @@ graph and registers / unregisters the corresponding runtime triggers.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any, Callable
 
 import structlog
@@ -25,6 +26,45 @@ from app.services.graph_executor import GraphExecutor
 logger = structlog.get_logger(__name__)
 
 EventHandlerInfo = tuple[str, Callable[[dict[str, Any]], Any]]
+
+# Matches "H:MM" / "HH:MM" / "HH:MM:SS" with an optional AM/PM suffix
+# (case-insensitive, optional dots, e.g. "6:00 PM", "6:00 p.m.").
+_TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})(?::\d{2})?\s*([APap]\.?\s*[Mm]\.?)?$")
+
+
+def parse_schedule_time(time_str: str) -> tuple[int, int]:
+    """Parse a schedule time string into a 24h (hour, minute) pair.
+
+    Accepts "H:MM", "HH:MM", "HH:MM:SS" (seconds ignored) with an optional
+    AM/PM suffix (case-insensitive, optional dots). Without AM/PM the hour
+    must be 0-23; with AM/PM the hour must be 1-12 (12 AM -> 0, 12 PM -> 12).
+
+    Args:
+        time_str: Raw time string, e.g. "18:00", "6:00 PM".
+
+    Returns:
+        Tuple of (hour, minute) in 24h representation.
+
+    Raises:
+        ValueError: If the string is malformed or the hour/minute is out of range.
+    """
+    match = _TIME_RE.match(time_str.strip())
+    if match is None:
+        raise ValueError(f"Invalid schedule time: {time_str!r}")
+    hour = int(match.group(1))
+    minute = int(match.group(2))
+    if minute > 59:
+        raise ValueError(f"Minute out of range in schedule time: {time_str!r}")
+    am_pm = match.group(3)
+    if am_pm is None:
+        if hour > 23:
+            raise ValueError(f"Hour out of range in schedule time: {time_str!r}")
+    else:
+        if not 1 <= hour <= 12:
+            raise ValueError(f"Hour out of range for 12h schedule time: {time_str!r}")
+        is_pm = "p" in am_pm.lower()
+        hour = hour % 12 + (12 if is_pm else 0)
+    return hour, minute
 
 
 class PanelTriggerService:
@@ -108,6 +148,8 @@ class PanelTriggerService:
 
         # Backward-compat: legacy graphs stored a raw cron string
         cron_str = data.get("cron")
+        hour: int | None = None
+        minute: int | None = None
         if cron_str:
             try:
                 parts = cron_str.split()
@@ -139,13 +181,15 @@ class PanelTriggerService:
             time_str = data.get("time", "08:00")
             days_str = data.get("days", "mon,tue,wed,thu,fri,sat,sun")
             try:
-                hour, minute = 8, 0
-                if time_str and ":" in time_str:
-                    h, m = time_str.split(":", 1)
-                    hour = int(h)
-                    minute = int(m)
-            except (ValueError, TypeError):
-                hour, minute = 8, 0
+                hour, minute = parse_schedule_time(str(time_str))
+            except ValueError:
+                logger.warning(
+                    "schedule_trigger_invalid_time",
+                    panel_id=panel_id,
+                    node_id=node.id,
+                    time=time_str,
+                )
+                return None
 
             day_of_week = "*"
             if days_str:
@@ -192,6 +236,8 @@ class PanelTriggerService:
                 panel_id=panel_id,
                 node_id=node.id,
                 cron=cron_str,
+                hour=hour,
+                minute=minute,
                 job_id=job_id,
             )
             return job_id

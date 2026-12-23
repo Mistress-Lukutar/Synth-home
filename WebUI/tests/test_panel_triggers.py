@@ -11,7 +11,7 @@ from app.services.event_bus import EventBus
 from app.services.graph_executor import GraphExecutor
 from app.services.node_executors.logic import FlowIfExecutor, FlowDelayExecutor, FlowOrExecutor
 from app.services.node_executors.trigger import TriggerScheduleExecutor, TriggerDeviceEventExecutor
-from app.services.panel_trigger_service import PanelTriggerService
+from app.services.panel_trigger_service import PanelTriggerService, parse_schedule_time
 
 
 class TestFlowIfExecutor:
@@ -357,5 +357,90 @@ class TestPanelTriggerService:
             await event_bus.publish("device_event", {"event": "device_joined", "data": {"ieee": "aa:bb"}})
             await asyncio.sleep(0.05)
             graph_executor.run.assert_not_awaited()
+        finally:
+            scheduler.shutdown()
+
+
+class TestParseScheduleTime:
+    """Unit tests for the schedule time parser."""
+
+    @pytest.mark.parametrize(
+        ("time_str", "expected"),
+        [
+            ("18:00", (18, 0)),
+            ("08:00", (8, 0)),
+            ("6:00", (6, 0)),
+            (" 09:30 ", (9, 30)),
+            ("18:00:00", (18, 0)),
+            ("6:00 PM", (18, 0)),
+            ("6:00 pm", (18, 0)),
+            ("12:00 AM", (0, 0)),
+            ("12:00 PM", (12, 0)),
+            ("11:59 PM", (23, 59)),
+        ],
+    )
+    def test_valid_times(self, time_str: str, expected: tuple[int, int]):
+        assert parse_schedule_time(time_str) == expected
+
+    @pytest.mark.parametrize(
+        "time_str",
+        ["25:00", "24:00", "13:60", "abc", "", "6:00 PMX", "18:00 PM", "6:0 PM"],
+    )
+    def test_invalid_times_raise(self, time_str: str):
+        with pytest.raises(ValueError):
+            parse_schedule_time(time_str)
+
+
+class TestPanelTriggerServiceInvalidTime:
+    async def test_invalid_time_skips_job_registration(self):
+        """A schedule trigger with an unparseable time is skipped, not defaulted to 08:00."""
+        scheduler = AsyncIOScheduler()
+        scheduler.start()
+        try:
+            graph_executor = MagicMock(spec=GraphExecutor)
+            graph_executor.run = AsyncMock()
+            event_bus = EventBus()
+
+            svc = PanelTriggerService(scheduler, graph_executor, event_bus)
+
+            node = GraphNode(
+                id="t1",
+                graph_id=1,
+                type="trigger_schedule",
+                data={"time": "6:00 PM-ish", "days": "mon"},
+            )
+            # Must not raise and must not register a job.
+            job_id = svc._register_schedule_trigger(42, node)
+            assert job_id is None
+            assert scheduler.get_jobs() == []
+            assert 42 not in svc._panel_jobs
+        finally:
+            scheduler.shutdown()
+
+    async def test_valid_12h_time_registers_job(self):
+        """A 12-hour input like '6:00 PM' registers a job at 18:00."""
+        scheduler = AsyncIOScheduler()
+        scheduler.start()
+        try:
+            graph_executor = MagicMock(spec=GraphExecutor)
+            graph_executor.run = AsyncMock()
+            event_bus = EventBus()
+
+            svc = PanelTriggerService(scheduler, graph_executor, event_bus)
+
+            node = GraphNode(
+                id="t1",
+                graph_id=1,
+                type="trigger_schedule",
+                data={"time": "6:00 PM", "days": "mon"},
+            )
+            job_id = svc._register_schedule_trigger(42, node)
+            assert job_id is not None
+            job = scheduler.get_job(job_id)
+            assert job is not None
+            hour_field = next(f for f in job.trigger.fields if f.name == "hour")
+            minute_field = next(f for f in job.trigger.fields if f.name == "minute")
+            assert str(hour_field) == "18"
+            assert str(minute_field) == "0"
         finally:
             scheduler.shutdown()

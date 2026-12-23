@@ -114,7 +114,7 @@ function clearPendingCommands() {
 }
 
 function logEvent(text: string) {
-  const t = new Date().toLocaleTimeString()
+  const t = new Date().toLocaleTimeString(undefined, { hour12: false })
   state.events.push({ time: t, text })
   if (state.events.length > 200) state.events.shift()
 }

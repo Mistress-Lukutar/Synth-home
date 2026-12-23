@@ -29,6 +29,7 @@ class NodeConfigField(BaseModel):
         "textarea",
         "device_select",
         "range",
+        "time",
     ] = "text"
     default: Any | None = None
     options: list[dict[str, Any]] | None = None
