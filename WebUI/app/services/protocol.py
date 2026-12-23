@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-from typing import Optional, Dict, Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import structlog
 
@@ -14,19 +15,21 @@ class ProtocolHandler:
 
     def __init__(self) -> None:
         self._buffer = ""
-        self._list_future: Optional[asyncio.Future[list]] = None
-        self._on_message: Optional[Callable[[Dict[str, Any]], None]] = None
+        self._list_future: asyncio.Future[list] | None = None
+        self._on_message: Callable[[dict[str, Any]], None] | None = None
         self._fetch_lock = asyncio.Lock()
         self._pending_futures: dict[str, asyncio.Future] = {}
 
-    def set_on_message(self, callback: Callable[[Dict[str, Any]], None]) -> None:
+    def set_on_message(self, callback: Callable[[dict[str, Any]], None]) -> None:
         self._on_message = callback
 
-    def feed(self, chunk: bytes) -> list[Dict[str, Any]]:
+    def feed(self, chunk: bytes) -> list[dict[str, Any]]:
         """Feed raw bytes into the parser and return complete messages."""
-        messages: list[Dict[str, Any]] = []
+        messages: list[dict[str, Any]] = []
         self._buffer += chunk.decode("utf-8", errors="ignore")
-        logger.debug("protocol_buffer_state", buffer_len=len(self._buffer), has_newline="\n" in self._buffer)
+        logger.debug(
+            "protocol_buffer_state", buffer_len=len(self._buffer), has_newline="\n" in self._buffer
+        )
         while "\n" in self._buffer:
             line, self._buffer = self._buffer.split("\n", 1)
             line = line.strip()
@@ -41,15 +44,14 @@ class ProtocolHandler:
             messages.append(data)
         return messages
 
-    def dispatch(self, messages: list[Dict[str, Any]]) -> None:
+    def dispatch(self, messages: list[dict[str, Any]]) -> None:
         """Dispatch parsed messages to correlation logic and user callback."""
         for data in messages:
             self._handle_single(data)
 
-    def _handle_single(self, data: Dict[str, Any]) -> None:
+    def _handle_single(self, data: dict[str, Any]) -> None:
         evt = data.get("evt") or data.get("event")
         ieee = data.get("ieee_addr") or data.get("ieee")
-        endpoints = data.get("endpoints")
         devices = data.get("devices")
         correlation_id = data.get("correlation_id")
         status = data.get("status")
@@ -59,7 +61,9 @@ class ProtocolHandler:
             logger.debug(
                 "hub_raw_device_list",
                 device_count=len(devices) if isinstance(devices, list) else None,
-                first_device_summary=str(devices[0])[:300] if isinstance(devices, list) and devices else None,
+                first_device_summary=str(devices[0])[:300]
+                if isinstance(devices, list) and devices
+                else None,
                 raw_keys=list(data.keys()),
             )
         elif evt in ("command_status", "state_change", "device_joined", "device_left"):
@@ -84,26 +88,21 @@ class ProtocolHandler:
         if correlation_id:
             self._resolve_future(correlation_id, data)
 
-        if self._list_future is not None and not self._list_future.done():
-            if evt == "device_list":
-                self._list_future.set_result(data.get("devices", []))
-                self._list_future = None
+        if self._list_future is not None and not self._list_future.done() and evt == "device_list":
+            self._list_future.set_result(data.get("devices", []))
+            self._list_future = None
         if self._on_message is not None:
             try:
                 self._on_message(data)
             except Exception:
                 logger.exception("protocol_on_message_failed")
 
-    async def request_device_list(
-        self, send_fn: Callable[[], None]
-    ) -> list[Dict[str, Any]]:
+    async def request_device_list(self, send_fn: Callable[[], None]) -> list[dict[str, Any]]:
         """Send a list request and wait for the correlated response."""
         async with self._fetch_lock:
             if self._list_future is not None and not self._list_future.done():
                 try:
-                    return await asyncio.wait_for(
-                        asyncio.shield(self._list_future), timeout=3.0
-                    )
+                    return await asyncio.wait_for(asyncio.shield(self._list_future), timeout=3.0)
                 except asyncio.TimeoutError:
                     return []
 
@@ -143,14 +142,14 @@ class ProtocolHandler:
         if self._list_future is not None and not self._list_future.done():
             try:
                 self._list_future.cancel()
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001 - best-effort cleanup on disconnect
+                logger.debug("protocol_list_future_cancel_failed")
         self._list_future = None
         for fut in list(self._pending_futures.values()):
             if not fut.done():
                 try:
                     fut.cancel()
-                except Exception:
-                    pass
+                except Exception:  # noqa: BLE001 - best-effort cleanup on disconnect
+                    logger.debug("protocol_future_cancel_failed")
         self._pending_futures.clear()
         self._buffer = ""

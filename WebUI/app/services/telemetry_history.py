@@ -1,10 +1,11 @@
-'''
+"""
 File:   telemetry_history.py
 Brief:  In-memory time series of telemetry state keys for charts and gauges.
 Author: Mistress-Lukutar
 Date:   2026-12-24
 Version: v1.1.0
-'''
+"""
+
 from __future__ import annotations
 
 import time
@@ -38,8 +39,7 @@ def record(ieee: str, key: str, value: float) -> None:
     """Append one telemetry sample; called by the ``telemetry_record`` node."""
     if key not in TELEMETRY_HISTORY_KEYS:
         return
-    points = _history.setdefault((_norm_ieee(ieee), key),
-                                 deque(maxlen=_MAX_POINTS_PER_KEY))
+    points = _history.setdefault((_norm_ieee(ieee), key), deque(maxlen=_MAX_POINTS_PER_KEY))
     points.append((time.time(), float(value)))
 
 

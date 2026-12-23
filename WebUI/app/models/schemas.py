@@ -1,6 +1,5 @@
 """Pydantic request/response models for the ZigbeeHUB WebUI."""
 
-from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -9,8 +8,12 @@ class ConnectRequest(BaseModel):
 
 
 class CommandRequest(BaseModel):
-    action: str = Field(default="toggle", description="Command action: on, off, toggle, level, color")
-    endpoint: Optional[int] = Field(default=None, description="Target endpoint ID (auto-selected if omitted)")
+    action: str = Field(
+        default="toggle", description="Command action: on, off, toggle, level, color"
+    )
+    endpoint: int | None = Field(
+        default=None, description="Target endpoint ID (auto-selected if omitted)"
+    )
     params: dict = Field(default_factory=dict, description="Additional command parameters")
 
 
@@ -24,24 +27,24 @@ class RenameRequest(BaseModel):
 
 class DeviceResponse(BaseModel):
     ieee: str
-    name: Optional[str] = None
-    endpoints: Optional[list] = None
-    state: Optional[dict] = None
+    name: str | None = None
+    endpoints: list | None = None
+    state: dict | None = None
     online: bool = True
 
 
 class PortsResponse(BaseModel):
-    ports: List[str]
+    ports: list[str]
 
 
 class ConnectionStatusResponse(BaseModel):
     connected: bool
-    port: Optional[str] = None
+    port: str | None = None
 
 
 class DevicesResponse(BaseModel):
     success: bool
-    devices: List[DeviceResponse]
+    devices: list[DeviceResponse]
 
 
 class RenameResponse(BaseModel):
@@ -51,19 +54,19 @@ class RenameResponse(BaseModel):
 
 
 class ReadAttrRequest(BaseModel):
-    endpoint: Optional[int] = None
+    endpoint: int | None = None
     cluster: str = Field(..., description="Cluster ID in hex, e.g. 0x0006")
     attribute: str = Field(..., description="Attribute ID in hex, e.g. 0x0000")
 
 
 class ReadAttrBatchItem(BaseModel):
     ieee: str
-    endpoint: Optional[int] = None
+    endpoint: int | None = None
     cluster: str
     attribute: str
     # When set, one multi-attribute read_attrs command is sent instead of a
     # per-attribute read_attr command (one ZCL frame per cluster).
-    attributes: Optional[List[str]] = None
+    attributes: list[str] | None = None
 
 
 class CommandResponse(BaseModel):
@@ -73,5 +76,5 @@ class CommandResponse(BaseModel):
 
 class StatusResponse(BaseModel):
     success: bool
-    error: Optional[str] = None
-    data: Optional[dict] = None
+    error: str | None = None
+    data: dict | None = None

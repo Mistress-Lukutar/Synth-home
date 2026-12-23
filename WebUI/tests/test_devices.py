@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import delete
 
 from app.db import async_session
-from app.models.db_models import Device, DeviceAlias
 from app.exceptions import HubConnectionError
+from app.models.db_models import Device, DeviceAlias
 from app.repositories.device import DeviceRepository
 from app.services.event_bus import EventBus
 from app.services.hub_service import HubService
@@ -17,9 +17,11 @@ from app.services.hub_service import HubService
 def mock_hub():
     hub = MagicMock(spec=HubService)
     hub.is_connected.return_value = True
-    hub.fetch_devices = AsyncMock(return_value=[
-        {"ieee": "00:11:22:33:44:55:66:77", "name": "Lamp", "endpoint": 1, "online": True}
-    ])
+    hub.fetch_devices = AsyncMock(
+        return_value=[
+            {"ieee": "00:11:22:33:44:55:66:77", "name": "Lamp", "endpoint": 1, "online": True}
+        ]
+    )
     hub.send_command = AsyncMock(return_value={"correlation_id": "abc-123", "status": "queued"})
     return hub
 
@@ -29,9 +31,7 @@ async def _seed_device():
         await session.execute(
             delete(DeviceAlias).where(DeviceAlias.ieee_addr == "00:11:22:33:44:55:66:77")
         )
-        await session.execute(
-            delete(Device).where(Device.ieee_addr == "00:11:22:33:44:55:66:77")
-        )
+        await session.execute(delete(Device).where(Device.ieee_addr == "00:11:22:33:44:55:66:77"))
         device = Device(
             ieee_addr="00:11:22:33:44:55:66:77",
             network_addr="0x1234",
@@ -99,6 +99,7 @@ async def test_update_device_state_caches_static_attrs_into_endpoints():
 
     async with async_session() as session:
         from app.repositories.device import DeviceRepository
+
         repo = DeviceRepository(session)
         device = await repo.get_by_ieee("00:11:22:33:44:55:66:77")
         assert device is not None

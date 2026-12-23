@@ -29,8 +29,9 @@ class DeviceRepository(BaseRepository[Device]):
         from app.models.db_models import DeviceAlias
 
         result = await self._session.execute(
-            select(Device, DeviceAlias.name)
-            .outerjoin(DeviceAlias, Device.ieee_addr == DeviceAlias.ieee_addr)
+            select(Device, DeviceAlias.name).outerjoin(
+                DeviceAlias, Device.ieee_addr == DeviceAlias.ieee_addr
+            )
         )
         rows = []
         for device, alias_name in result.all():

@@ -12,14 +12,36 @@ def sample_panel_with_graph(auth_client):
     # Save graph
     graph = {
         "nodes": [
-            {"id": "sw1", "type": "panel_switch_input", "pos": {"x": 0, "y": 0}, "data": {"label": "Light Switch"}},
-            {"id": "dev1", "type": "device_picker", "pos": {"x": 200, "y": 0}, "data": {"ieee": "0x0011223344556677"}},
+            {
+                "id": "sw1",
+                "type": "panel_switch_input",
+                "pos": {"x": 0, "y": 0},
+                "data": {"label": "Light Switch"},
+            },
+            {
+                "id": "dev1",
+                "type": "device_picker",
+                "pos": {"x": 200, "y": 0},
+                "data": {"ieee": "0x0011223344556677"},
+            },
             {"id": "cmd1", "type": "device_set_on_off", "pos": {"x": 400, "y": 0}, "data": {}},
         ],
         "connections": [
-            {"id": "c1", "from": {"node": "sw1", "output": "changed"}, "to": {"node": "cmd1", "input": "trigger"}},
-            {"id": "c2", "from": {"node": "sw1", "output": "value"}, "to": {"node": "cmd1", "input": "state"}},
-            {"id": "c3", "from": {"node": "dev1", "output": "device"}, "to": {"node": "cmd1", "input": "device"}},
+            {
+                "id": "c1",
+                "from": {"node": "sw1", "output": "changed"},
+                "to": {"node": "cmd1", "input": "trigger"},
+            },
+            {
+                "id": "c2",
+                "from": {"node": "sw1", "output": "value"},
+                "to": {"node": "cmd1", "input": "state"},
+            },
+            {
+                "id": "c3",
+                "from": {"node": "dev1", "output": "device"},
+                "to": {"node": "cmd1", "input": "device"},
+            },
         ],
     }
     auth_client.put(f"/api/graphs/{panel_id}", json=graph)
@@ -63,7 +85,9 @@ def test_primitive_const_bool_execution(auth_client):
         "connections": [],
     }
     auth_client.put(f"/api/graphs/{panel_id}", json=graph)
-    response = auth_client.post(f"/api/panels/{panel_id}/input", json={"node_id": "b1", "value": True})
+    response = auth_client.post(
+        f"/api/panels/{panel_id}/input", json={"node_id": "b1", "value": True}
+    )
     assert response.status_code == 200
     # const_bool has no trigger outputs, so only the triggered node itself executes
     assert response.json()["execution"]["executed_nodes"] == 1
@@ -81,7 +105,9 @@ def test_unknown_node_type_skipped_gracefully(auth_client):
         "connections": [],
     }
     auth_client.put(f"/api/graphs/{panel_id}", json=graph)
-    response = auth_client.post(f"/api/panels/{panel_id}/input", json={"node_id": "known", "value": 0})
+    response = auth_client.post(
+        f"/api/panels/{panel_id}/input", json={"node_id": "known", "value": 0}
+    )
     assert response.status_code == 200
     # Only const_int executed, custom_xyz skipped
     assert response.json()["execution"]["executed_nodes"] == 1

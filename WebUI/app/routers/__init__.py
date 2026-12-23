@@ -1,4 +1,5 @@
 """Routers package."""
+
 from app.routers.auth import router as auth
 from app.routers.connection import router as connection
 from app.routers.devices import router as devices

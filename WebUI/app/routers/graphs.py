@@ -8,13 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.dependencies import get_db
 from app.models.db_models import GraphConnection, GraphNode, NodeGraph
 from app.models.panel_schemas import (
-    GraphUpdateRequest,
-    NodeGraphData,
-    GraphValidationResult,
-    GraphNodeData,
     GraphConnectionData,
+    GraphNodeData,
+    GraphUpdateRequest,
+    GraphValidationResult,
+    NodeGraphData,
 )
-from app.models.schemas import StatusResponse
 from app.repositories.graph import (
     GraphConnectionRepository,
     GraphNodeRepository,
@@ -24,7 +23,9 @@ from app.repositories.graph import (
 router = APIRouter()
 
 
-def _build_graph_data(graph: NodeGraph, nodes: list[GraphNode], connections: list[GraphConnection]) -> NodeGraphData:
+def _build_graph_data(
+    graph: NodeGraph, nodes: list[GraphNode], connections: list[GraphConnection]
+) -> NodeGraphData:
     return NodeGraphData(
         id=graph.id,
         version=graph.version,
@@ -138,13 +139,14 @@ async def validate_graph(
     warnings: list[str] = []
 
     node_ids = {n.id for n in req.nodes}
-    node_types = {n.id: n.type for n in req.nodes}
 
     # Unknown node types
     registry: NodeRegistry = request.app.state.node_registry
     for n in req.nodes:
         if not registry.is_known(n.type):
-            warnings.append(f"Node {n.id} uses unknown type '{n.type}' — will be imported as placeholder")
+            warnings.append(
+                f"Node {n.id} uses unknown type '{n.type}' — will be imported as placeholder"
+            )
 
     # Dangling connections
     for c in req.connections:
@@ -174,10 +176,9 @@ async def validate_graph(
         return False
 
     for n in node_ids:
-        if color[n] == WHITE:
-            if dfs(n):
-                errors.append("Graph contains cycles")
-                break
+        if color[n] == WHITE and dfs(n):
+            errors.append("Graph contains cycles")
+            break
 
     # Duplicate inputs
     target_inputs: set[tuple[str, str]] = set()

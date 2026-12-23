@@ -8,8 +8,8 @@ import structlog
 from app.models.db_models import GraphNode
 from app.services.device_state_manager import DeviceStateManager
 from app.services.event_bus import EventBus
-from app.services.panel_state_service import PanelStateService
 from app.services.hub_service import HubService
+from app.services.panel_state_service import PanelStateService
 
 logger = structlog.get_logger(__name__)
 

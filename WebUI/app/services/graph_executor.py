@@ -7,13 +7,17 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.db_models import GraphConnection, GraphNode
-from app.repositories.graph import GraphConnectionRepository, GraphNodeRepository, NodeGraphRepository
+from app.repositories.graph import (
+    GraphConnectionRepository,
+    GraphNodeRepository,
+    NodeGraphRepository,
+)
 from app.services.device_state_manager import DeviceStateManager
 from app.services.event_bus import EventBus
 from app.services.hub_service import HubService
+from app.services.node_executors.base import NODE_EXECUTORS, ExecutionContext
 from app.services.node_registry import NodeRegistry
 from app.services.panel_state_service import PanelStateService
-from app.services.node_executors.base import ExecutionContext, NODE_EXECUTORS
 
 logger = structlog.get_logger(__name__)
 
@@ -161,7 +165,9 @@ class GraphExecutor:
 
             try:
                 outputs = await executor.execute(ctx, node, node_inputs)
-                logger.debug("trigger_node_executed", node_id=node.id, type=node.type, outputs=outputs)
+                logger.debug(
+                    "trigger_node_executed", node_id=node.id, type=node.type, outputs=outputs
+                )
                 return outputs or {}
             except Exception:
                 logger.exception("trigger_node_execution_failed", node_id=node.id, type=node.type)
@@ -193,9 +199,11 @@ class GraphExecutor:
 
             # Propagate along trigger connections
             for c in connections:
-                if c.source_node_id == current_id:
-                    if _is_trigger_output(node_map[current_id].type, c.source_output):
-                        if outputs.get(c.source_output):
-                            queue.append(c.target_node_id)
+                if (
+                    c.source_node_id == current_id
+                    and _is_trigger_output(node_map[current_id].type, c.source_output)
+                    and outputs.get(c.source_output)
+                ):
+                    queue.append(c.target_node_id)
 
         return len(executed)

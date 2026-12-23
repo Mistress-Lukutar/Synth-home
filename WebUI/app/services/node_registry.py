@@ -1,7 +1,5 @@
 """Node Registry — catalogue of all available node types with metadata."""
 
-from typing import Any
-
 from app.models.node_schemas import NodeConfigField, NodePortMeta, NodeTypeMeta
 from app.services import telemetry_history
 
@@ -314,9 +312,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                     label="State Key",
                     type="select",
                     default="power_w",
-                    options=[
-                        {"value": k, "label": k} for k in _TELEMETRY_STATE_KEYS
-                    ],
+                    options=[{"value": k, "label": k} for k in _TELEMETRY_STATE_KEYS],
                 ),
                 NodeConfigField(name="endpoint", label="Endpoint", type="number", default=1),
             ],
@@ -419,7 +415,9 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                         {"value": "custom", "label": "Custom"},
                     ],
                 ),
-                NodeConfigField(name="custom_color", label="Custom Color", type="color", default="#00ff88"),
+                NodeConfigField(
+                    name="custom_color", label="Custom Color", type="color", default="#00ff88"
+                ),
             ],
         ),
         NodeTypeMeta(
@@ -488,7 +486,9 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                         if k not in ("on", "level")
                     ],
                 ),
-                NodeConfigField(name="window_minutes", label="Window (min)", type="number", default=60),
+                NodeConfigField(
+                    name="window_minutes", label="Window (min)", type="number", default=60
+                ),
                 NodeConfigField(name="unit", label="Unit", type="text", default=""),
                 NodeConfigField(name="label", label="Label", type="text", default="Chart"),
             ],
@@ -592,7 +592,9 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
             config_fields=[
                 NodeConfigField(name="time", label="Time", type="time", default="08:00"),
-                NodeConfigField(name="days", label="Days", type="text", default="mon,tue,wed,thu,fri,sat,sun"),
+                NodeConfigField(
+                    name="days", label="Days", type="text", default="mon,tue,wed,thu,fri,sat,sun"
+                ),
             ],
         ),
         NodeTypeMeta(
@@ -605,8 +607,13 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
             config_fields=[
                 NodeConfigField(
-                    name="interval_s", label="Interval (s)", type="number",
-                    default=60, min=1, max=86400, step=1,
+                    name="interval_s",
+                    label="Interval (s)",
+                    type="number",
+                    default=60,
+                    min=1,
+                    max=86400,
+                    step=1,
                 ),
             ],
         ),

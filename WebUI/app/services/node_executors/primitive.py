@@ -1,6 +1,6 @@
 """Executors for primitive / constant nodes."""
 
-from app.services.node_executors.base import NodeExecutor, ExecutionContext, register_executor
+from app.services.node_executors.base import NodeExecutor, register_executor
 
 
 @register_executor

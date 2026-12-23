@@ -22,8 +22,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from typing import Any
 
 import structlog
 from sqlalchemy import select
@@ -35,7 +36,7 @@ from app.repositories.device import DeviceRepository
 
 logger = structlog.get_logger(__name__)
 
-_StateChangedCallback = Callable[[str, Optional[int], dict[str, Any]], None]
+_StateChangedCallback = Callable[[str, int | None, dict[str, Any]], None]
 _OnlineChangedCallback = Callable[[str, bool], None]
 
 # ZCL ColorCapabilities (attribute 0x400A) bitmap, per ZCL spec table 5-19.
@@ -46,7 +47,7 @@ _CAP_XY = 0x08
 _CAP_CT = 0x10
 
 
-def _color_caps_from_bitmask(value: Any) -> Optional[dict[str, bool]]:
+def _color_caps_from_bitmask(value: Any) -> dict[str, bool] | None:
     """Decode the ZCL ColorCapabilities (0x400A) bitmap.
 
     Returns ``None`` when the value is not numeric or the bitmask is zero so
@@ -86,8 +87,8 @@ class DeviceStateManager:
 
     def __init__(
         self,
-        on_state_changed: Optional[_StateChangedCallback] = None,
-        on_online_changed: Optional[_OnlineChangedCallback] = None,
+        on_state_changed: _StateChangedCallback | None = None,
+        on_online_changed: _OnlineChangedCallback | None = None,
     ) -> None:
         self._on_state_changed = on_state_changed
         self._on_online_changed = on_online_changed
@@ -97,8 +98,8 @@ class DeviceStateManager:
 
     def set_callbacks(
         self,
-        on_state_changed: Optional[_StateChangedCallback] = None,
-        on_online_changed: Optional[_OnlineChangedCallback] = None,
+        on_state_changed: _StateChangedCallback | None = None,
+        on_online_changed: _OnlineChangedCallback | None = None,
     ) -> None:
         """Attach callbacks used to keep the in-memory cache in sync."""
         if on_state_changed is not None:
@@ -113,7 +114,7 @@ class DeviceStateManager:
     async def apply_state_change(
         self,
         ieee: str,
-        endpoint_id: Optional[int],
+        endpoint_id: int | None,
         cluster_id: int,
         attr_id: int,
         value: Any,
@@ -122,41 +123,36 @@ class DeviceStateManager:
         if not ieee:
             return
 
-        async with self._device_lock(ieee):
-            async with async_session() as session:
-                repo = DeviceRepository(session)
-                device = await repo.get_by_ieee(ieee)
-                if not device:
-                    logger.warning("state_change_unknown_device", ieee=ieee)
-                    return
+        async with self._device_lock(ieee), async_session() as session:
+            repo = DeviceRepository(session)
+            device = await repo.get_by_ieee(ieee)
+            if not device:
+                logger.warning("state_change_unknown_device", ieee=ieee)
+                return
 
-                # Deep-copy so SQLAlchemy detects the change when we assign
-                # the mutated dict back to the JSON column.
-                state: dict[str, dict[str, Any]] = (
-                    copy.deepcopy(device.state) if device.state else {}
-                )
-                ep_key = self._endpoint_key(endpoint_id)
-                if ep_key not in state:
-                    state[ep_key] = {}
+            # Deep-copy so SQLAlchemy detects the change when we assign
+            # the mutated dict back to the JSON column.
+            state: dict[str, dict[str, Any]] = copy.deepcopy(device.state) if device.state else {}
+            ep_key = self._endpoint_key(endpoint_id)
+            if ep_key not in state:
+                state[ep_key] = {}
 
-                cached_updates: dict[str, Any] = {}
-                self._apply_attr_to_state(
-                    state[ep_key], cluster_id, attr_id, value, cached_updates
-                )
-                device.state = state
-                attributes.flag_modified(device, "state")
+            cached_updates: dict[str, Any] = {}
+            self._apply_attr_to_state(state[ep_key], cluster_id, attr_id, value, cached_updates)
+            device.state = state
+            attributes.flag_modified(device, "state")
 
-                self._cache_static_attr_in_endpoints(device, endpoint_id, cluster_id, attr_id, value)
+            self._cache_static_attr_in_endpoints(device, endpoint_id, cluster_id, attr_id, value)
 
-                await session.commit()
-                logger.info(
-                    "device_state_updated",
-                    ieee=ieee,
-                    ep=ep_key,
-                    cluster=cluster_id,
-                    attr=attr_id,
-                    value=value,
-                )
+            await session.commit()
+            logger.info(
+                "device_state_updated",
+                ieee=ieee,
+                ep=ep_key,
+                cluster=cluster_id,
+                attr=attr_id,
+                value=value,
+            )
 
         if cached_updates and self._on_state_changed:
             self._on_state_changed(ieee, endpoint_id, cached_updates)
@@ -172,9 +168,9 @@ class DeviceStateManager:
         self,
         correlation_id: str,
         ieee: str,
-        endpoint: Optional[int],
+        endpoint: int | None,
         action: str,
-    ) -> Optional[asyncio.Future]:
+    ) -> asyncio.Future | None:
         """Track a command that was just sent to the firmware.
 
         Returns a Future that resolves with ``{"outcome": ...}`` when the
@@ -191,7 +187,7 @@ class DeviceStateManager:
             "action": action,
             "registered_at": datetime.now(timezone.utc),
         }
-        future: Optional[asyncio.Future] = None
+        future: asyncio.Future | None = None
         try:
             future = asyncio.get_running_loop().create_future()
         except RuntimeError:
@@ -207,9 +203,7 @@ class DeviceStateManager:
         )
         return future
 
-    async def wait_resolution(
-        self, correlation_id: str, timeout: float
-    ) -> Optional[dict[str, Any]]:
+    async def wait_resolution(self, correlation_id: str, timeout: float) -> dict[str, Any] | None:
         """Wait for a command's terminal outcome (see register_command).
 
         Returns ``None`` on timeout; the pending entry stays registered so a
@@ -242,7 +236,7 @@ class DeviceStateManager:
         )
         return True
 
-    def fail_oldest_pending(self, reason: str) -> Optional[str]:
+    def fail_oldest_pending(self, reason: str) -> str | None:
         """Fail the oldest pending command (insertion order) with ``reason``."""
         for correlation_id in self._pending_commands:
             self.fail_pending(correlation_id, reason)
@@ -258,7 +252,7 @@ class DeviceStateManager:
         self,
         correlation_id: str,
         ok: bool,
-        error: Optional[str],
+        error: str | None,
     ) -> None:
         """Handle a command acceptance ack from the firmware.
 
@@ -291,10 +285,10 @@ class DeviceStateManager:
 
     async def on_command_status(
         self,
-        correlation_id: Optional[str],
+        correlation_id: str | None,
         status: str,
-        ieee: Optional[str],
-        cluster: Optional[str],
+        ieee: str | None,
+        cluster: str | None,
     ) -> None:
         """Handle a command_status event.
 
@@ -320,11 +314,11 @@ class DeviceStateManager:
                     action=pending.get("action"),
                 )
 
-    def get_pending_command(self, correlation_id: str) -> Optional[dict[str, Any]]:
+    def get_pending_command(self, correlation_id: str) -> dict[str, Any] | None:
         return self._pending_commands.get(correlation_id)
 
     def get_pending_for_device(
-        self, ieee: str, endpoint: Optional[int] = None
+        self, ieee: str, endpoint: int | None = None
     ) -> list[dict[str, Any]]:
         """Return pending commands for a device, optionally filtered by endpoint."""
         result = []
@@ -419,9 +413,7 @@ class DeviceStateManager:
     # Topology sync helpers
     # ------------------------------------------------------------------
 
-    async def sync_topology(
-        self, devices: list[dict[str, Any]]
-    ) -> list[dict[str, Any]]:
+    async def sync_topology(self, devices: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Persist device topology and return the merged device list.
 
         Existing ``Device.state`` is preserved. Devices not present in the hub
@@ -510,7 +502,7 @@ class DeviceStateManager:
         return self._locks[ieee]
 
     @staticmethod
-    def _endpoint_key(endpoint_id: Optional[int]) -> str:
+    def _endpoint_key(endpoint_id: int | None) -> str:
         if endpoint_id is not None:
             return str(endpoint_id)
         logger.warning("state_change_missing_endpoint", fallback="1")
@@ -555,7 +547,15 @@ class DeviceStateManager:
                 cached_updates["ct"] = int(value)
             elif attr_id == 0x0008:
                 mode_val = int(value)
-                mode = "hs" if mode_val == 0 else "xy" if mode_val == 1 else "ct" if mode_val == 2 else mode_val
+                mode = (
+                    "hs"
+                    if mode_val == 0
+                    else "xy"
+                    if mode_val == 1
+                    else "ct"
+                    if mode_val == 2
+                    else mode_val
+                )
                 ep_state["color_mode"] = mode
                 cached_updates["color_mode"] = mode
             elif attr_id == 0x400A:
@@ -623,7 +623,7 @@ class DeviceStateManager:
     @staticmethod
     def _cache_static_attr_in_endpoints(
         device: Device,
-        endpoint_id: Optional[int],
+        endpoint_id: int | None,
         cluster_id: int,
         attr_id: int,
         value: Any,
@@ -685,7 +685,7 @@ class DeviceStateManager:
     def _maybe_resolve_pending(
         self,
         ieee: str,
-        endpoint_id: Optional[int],
+        endpoint_id: int | None,
         cluster_id: int,
         attr_id: int,
         value: Any,
@@ -704,11 +704,16 @@ class DeviceStateManager:
             if action in ("on", "off") and cluster_id == 0x0006 and attr_id == 0x0000:
                 expected = action == "on"
                 resolved = bool(value) == expected
-            elif action == "toggle" and cluster_id == 0x0006 and attr_id == 0x0000:
-                resolved = True
-            elif action == "level" and cluster_id == 0x0008 and attr_id == 0x0000:
-                resolved = True
-            elif action in ("color", "color_ct") and cluster_id == 0x0300:
+            elif (
+                action == "toggle"
+                and cluster_id == 0x0006
+                and attr_id == 0x0000
+                or action == "level"
+                and cluster_id == 0x0008
+                and attr_id == 0x0000
+                or action in ("color", "color_ct")
+                and cluster_id == 0x0300
+            ):
                 resolved = True
 
             if resolved:

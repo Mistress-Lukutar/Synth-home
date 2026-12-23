@@ -45,9 +45,7 @@ def setup_exception_handlers(app: FastAPI) -> None:
     """Register exception handlers on the FastAPI application."""
 
     @app.exception_handler(AuthHTTPException)
-    async def auth_exception_handler(
-        request: Request, exc: AuthHTTPException
-    ) -> JSONResponse:
+    async def auth_exception_handler(request: Request, exc: AuthHTTPException) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": exc.detail},
@@ -63,9 +61,7 @@ def setup_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(HubCommandError)
-    async def hub_command_error_handler(
-        request: Request, exc: HubCommandError
-    ) -> JSONResponse:
+    async def hub_command_error_handler(request: Request, exc: HubCommandError) -> JSONResponse:
         return JSONResponse(
             status_code=400,
             content={"success": False, "error": exc.message},
@@ -79,9 +75,7 @@ def setup_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(StarletteHTTPException)
-    async def http_exception_handler(
-        request: Request, exc: StarletteHTTPException
-    ) -> JSONResponse:
+    async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
             content={"success": False, "error": exc.detail},

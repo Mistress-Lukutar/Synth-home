@@ -11,9 +11,7 @@ from app.services.device_state_manager import DeviceStateManager
 
 async def _seed_device(ieee: str = "00:11:22:33:44:55:66:77"):
     async with async_session() as session:
-        await session.execute(
-            delete(DeviceAlias).where(DeviceAlias.ieee_addr == ieee)
-        )
+        await session.execute(delete(DeviceAlias).where(DeviceAlias.ieee_addr == ieee))
         await session.execute(delete(Device).where(Device.ieee_addr == ieee))
         device = Device(
             ieee_addr=ieee,
@@ -194,9 +192,7 @@ async def test_on_command_status_updates_online_only():
     await _seed_device()
     manager = DeviceStateManager()
 
-    await manager.on_command_status(
-        "corr-1", "completed", "00:11:22:33:44:55:66:77", "0x0006"
-    )
+    await manager.on_command_status("corr-1", "completed", "00:11:22:33:44:55:66:77", "0x0006")
 
     async with async_session() as session:
         repo = DeviceRepository(session)
@@ -212,9 +208,7 @@ async def test_on_command_status_timeout_keeps_device_online():
     await _seed_device()
     manager = DeviceStateManager()
 
-    await manager.on_command_status(
-        "corr-1", "timeout", "00:11:22:33:44:55:66:77", "0x0006"
-    )
+    await manager.on_command_status("corr-1", "timeout", "00:11:22:33:44:55:66:77", "0x0006")
 
     async with async_session() as session:
         repo = DeviceRepository(session)

@@ -1,7 +1,8 @@
 """Tests for PanelStateService and SSE output broadcasting."""
 
-import pytest
 from unittest.mock import AsyncMock
+
+import pytest
 
 from app.services.event_bus import EventBus
 from app.services.panel_state_service import PanelStateService
@@ -18,6 +19,7 @@ async def test_set_output_value_publishes_event():
 
     # Give asyncio.create_task a chance to run
     import asyncio
+
     await asyncio.sleep(0.05)
 
     handler.assert_called_once()

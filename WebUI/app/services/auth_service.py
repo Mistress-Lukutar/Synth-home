@@ -171,8 +171,14 @@ async def bootstrap_admin(
         must_change = True
 
     password_hash, salt = hash_password(password)
-    session.add(User(username="admin", password_hash=password_hash, salt=salt,
-                     must_change_password=must_change))
+    session.add(
+        User(
+            username="admin",
+            password_hash=password_hash,
+            salt=salt,
+            must_change_password=must_change,
+        )
+    )
     await session.commit()
     logger.info("admin_user_bootstrapped (must_change_password=%s)", must_change)
     return True, generated

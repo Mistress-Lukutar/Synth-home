@@ -134,9 +134,7 @@ async def test_change_password_success_old_rejected_new_accepted(auth_client) ->
         assert login.status_code == 401
 
         # New password is accepted at login.
-        login = TestClient(auth_client.app).post(
-            "/api/auth/login", json={"password": NEW_PASSWORD}
-        )
+        login = TestClient(auth_client.app).post("/api/auth/login", json={"password": NEW_PASSWORD})
         assert login.status_code == 200
 
         # Existing token stays valid after the password change.
@@ -179,9 +177,7 @@ async def test_expired_token_is_rejected(client) -> None:
         )
         await session.commit()
 
-    response = client.get(
-        "/api/auth/me", headers={"Authorization": f"Bearer {raw_token}"}
-    )
+    response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {raw_token}"})
     assert response.status_code == 401
 
 

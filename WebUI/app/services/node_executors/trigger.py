@@ -5,7 +5,7 @@ When a graph is executed because an external trigger fired, the trigger node
 simply emits its output so downstream flow nodes can react to it.
 """
 
-from app.services.node_executors.base import NodeExecutor, ExecutionContext, register_executor
+from app.services.node_executors.base import ExecutionContext, NodeExecutor, register_executor
 
 
 @register_executor

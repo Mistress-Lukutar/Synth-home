@@ -1,10 +1,11 @@
-'''
+"""
 File:   test_telemetry_history.py
 Brief:  Unit tests for the telemetry history ring buffer.
 Author: Mistress-Lukutar
 Date:   2026-12-24
 Version: v1.0.0
-'''
+"""
+
 from __future__ import annotations
 
 import time

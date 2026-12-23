@@ -1,7 +1,7 @@
 """Server-Sent Events manager for pushing real-time updates to clients."""
 
 import asyncio
-from typing import List, Any, Dict
+from typing import Any
 
 import structlog
 
@@ -14,22 +14,22 @@ class SSEManager:
     """Broadcast JSON events to all connected HTTP SSE clients."""
 
     def __init__(self, max_queue_size: int = _MAX_QUEUE_SIZE) -> None:
-        self._queues: List[asyncio.Queue[Dict[str, Any]]] = []
+        self._queues: list[asyncio.Queue[dict[str, Any]]] = []
         self._max_queue_size = max_queue_size
         self._lock = asyncio.Lock()
 
-    def subscribe(self) -> asyncio.Queue[Dict[str, Any]]:
+    def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
         """Create and register a new queue for an SSE consumer."""
-        q: asyncio.Queue[Dict[str, Any]] = asyncio.Queue(maxsize=self._max_queue_size)
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=self._max_queue_size)
         self._queues.append(q)
         return q
 
-    def unsubscribe(self, q: asyncio.Queue[Dict[str, Any]]) -> None:
+    def unsubscribe(self, q: asyncio.Queue[dict[str, Any]]) -> None:
         """Remove a queue from the broadcast list."""
         if q in self._queues:
             self._queues.remove(q)
 
-    async def broadcast(self, event_type: str, payload: Dict[str, Any]) -> None:
+    async def broadcast(self, event_type: str, payload: dict[str, Any]) -> None:
         """Enqueue an event to all active consumers (non-blocking)."""
         message = {"type": event_type, **payload}
         dropped = 0

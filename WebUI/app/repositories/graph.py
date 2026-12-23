@@ -39,9 +39,7 @@ class GraphNodeRepository:
         self._session.add(node)
 
     async def delete_for_graph(self, graph_id: int) -> None:
-        await self._session.execute(
-            delete(GraphNode).where(GraphNode.graph_id == graph_id)
-        )
+        await self._session.execute(delete(GraphNode).where(GraphNode.graph_id == graph_id))
 
 
 class GraphConnectionRepository:

@@ -63,7 +63,7 @@ def _extract_bearer_token(request: Request) -> str | None:
     """Extract the raw bearer token from the Authorization header, if any."""
     header = request.headers.get("Authorization", "")
     if header.lower().startswith("bearer "):
-        token = header[len("bearer "):].strip()
+        token = header[len("bearer ") :].strip()
         if token:
             return token
     return None

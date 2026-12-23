@@ -1,13 +1,11 @@
 """APScheduler-based scheduling engine — thin orchestration layer."""
 
-from typing import Optional
-
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 logger = structlog.get_logger(__name__)
 
-scheduler: Optional[AsyncIOScheduler] = None
+scheduler: AsyncIOScheduler | None = None
 
 
 def get_scheduler() -> AsyncIOScheduler:

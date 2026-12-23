@@ -1,31 +1,32 @@
 """Panel router: CRUD for dashboard panels."""
 
-from typing import Annotated, Any, List
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import get_db, get_panel_state_service, get_graph_executor
+from app.dependencies import get_db, get_graph_executor, get_panel_state_service
 from app.models.db_models import Panel
 from app.models.panel_schemas import (
     PanelCreate,
     PanelOut,
     PanelUpdate,
     ReorderItem,
-    PanelExport,
 )
 from app.models.schemas import StatusResponse
-from app.repositories.panel import PanelRepository
 from app.repositories.graph import NodeGraphRepository
+from app.repositories.panel import PanelRepository
+from app.services.graph_executor import GraphExecutor
+from app.services.panel_state_service import PanelStateService
 
 router = APIRouter()
 
 
-@router.get("/api/panels", response_model=List[PanelOut])
+@router.get("/api/panels", response_model=list[PanelOut])
 async def list_panels(
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> List[Panel]:
+) -> list[Panel]:
     repo = PanelRepository(db)
     return await repo.list_ordered()
 
@@ -53,7 +54,7 @@ async def create_panel(
 
 @router.patch("/api/panels/reorder", response_model=StatusResponse)
 async def reorder_panels(
-    items: Annotated[List[ReorderItem], Body()],
+    items: Annotated[list[ReorderItem], Body()],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> StatusResponse:
     for item in items:
@@ -137,8 +138,8 @@ async def set_panel_input(
     panel_id: int,
     req: PanelInputRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    panel_state=Depends(get_panel_state_service),
-    graph_executor=Depends(get_graph_executor),
+    panel_state: Annotated[PanelStateService, Depends(get_panel_state_service)],
+    graph_executor: Annotated[GraphExecutor, Depends(get_graph_executor)],
 ) -> dict:
     """Receive a value from a panel UI control, update state, and run the graph."""
     panel = await db.get(Panel, panel_id)
@@ -154,7 +155,7 @@ async def set_panel_input(
 async def get_panel_state(
     panel_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
-    panel_state=Depends(get_panel_state_service),
+    panel_state: Annotated[PanelStateService, Depends(get_panel_state_service)],
 ) -> dict:
     """Return the current runtime state of a panel (input + output values)."""
     panel = await db.get(Panel, panel_id)

@@ -4,7 +4,7 @@ import asyncio
 
 import structlog
 
-from app.services.node_executors.base import NodeExecutor, ExecutionContext, register_executor
+from app.services.node_executors.base import ExecutionContext, NodeExecutor, register_executor
 
 logger = structlog.get_logger(__name__)
 

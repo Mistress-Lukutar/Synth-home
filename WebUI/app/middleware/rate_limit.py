@@ -18,7 +18,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self._requests: dict[str, list[float]] = defaultdict(list)
 
     async def dispatch(self, request: Request, call_next):
-        if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.url.path.startswith("/api/"):
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.url.path.startswith(
+            "/api/"
+        ):
             client_host = request.client.host if request.client else "unknown"
             if not self._is_allowed(client_host):
                 return JSONResponse(

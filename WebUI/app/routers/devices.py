@@ -1,12 +1,21 @@
 """Devices router: list devices and send commands."""
 
-from typing import Annotated, List
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.dependencies import require_connection, get_db, get_hub_service
-from app.models.schemas import CommandRequest, CommandResponse, DevicesResponse, ReadAttrBatchItem, ReadAttrRequest, RenameRequest, RenameResponse, StatusResponse
+from app.dependencies import get_db, get_hub_service, require_connection
+from app.models.schemas import (
+    CommandRequest,
+    CommandResponse,
+    DevicesResponse,
+    ReadAttrBatchItem,
+    ReadAttrRequest,
+    RenameRequest,
+    RenameResponse,
+    StatusResponse,
+)
 from app.repositories.device import DeviceRepository
 from app.repositories.device_alias import DeviceAliasRepository
 from app.services import telemetry_history
@@ -23,6 +32,7 @@ async def list_devices(
     repo = DeviceRepository(db)
     devices = await repo.list_with_aliases()
     import structlog
+
     logger = structlog.get_logger(__name__)
     for d in devices:
         logger.debug(
@@ -46,7 +56,11 @@ async def refresh_devices(
     return {"success": True, "devices": devices}
 
 
-@router.post("/api/devices/{ieee}/command", status_code=status.HTTP_202_ACCEPTED, response_model=CommandResponse)
+@router.post(
+    "/api/devices/{ieee}/command",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=CommandResponse,
+)
 async def device_command(
     ieee: str,
     req: CommandRequest,
@@ -72,7 +86,9 @@ async def rename_device(
     return {"success": True, "ieee": ieee, "name": req.name}
 
 
-@router.post("/api/devices/{ieee}/ping", status_code=status.HTTP_202_ACCEPTED, response_model=CommandResponse)
+@router.post(
+    "/api/devices/{ieee}/ping", status_code=status.HTTP_202_ACCEPTED, response_model=CommandResponse
+)
 async def ping_device(
     ieee: str,
     service: Annotated[HubService, Depends(require_connection)],
@@ -82,7 +98,11 @@ async def ping_device(
     return CommandResponse(correlation_id=result["correlation_id"], status=result["status"])
 
 
-@router.post("/api/devices/{ieee}/reinterview", status_code=status.HTTP_202_ACCEPTED, response_model=CommandResponse)
+@router.post(
+    "/api/devices/{ieee}/reinterview",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=CommandResponse,
+)
 async def reinterview_device(
     ieee: str,
     service: Annotated[HubService, Depends(require_connection)],
@@ -103,7 +123,11 @@ async def device_history(
     return {"ieee": ieee, "key": key, "window_s": window_s, "points": points}
 
 
-@router.post("/api/devices/{ieee}/read-attr", status_code=status.HTTP_202_ACCEPTED, response_model=CommandResponse)
+@router.post(
+    "/api/devices/{ieee}/read-attr",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=CommandResponse,
+)
 async def read_device_attr(
     ieee: str,
     req: ReadAttrRequest,
@@ -114,17 +138,17 @@ async def read_device_attr(
     return CommandResponse(correlation_id=result["correlation_id"], status=result["status"])
 
 
-@router.post("/api/devices/read-attr-batch", response_model=List[CommandResponse])
+@router.post("/api/devices/read-attr-batch", response_model=list[CommandResponse])
 async def read_attr_batch(
-    items: List[ReadAttrBatchItem],
+    items: list[ReadAttrBatchItem],
     service: Annotated[HubService, Depends(require_connection)],
-) -> List[CommandResponse]:
+) -> list[CommandResponse]:
     """Batch read attributes from multiple devices/endpoints in one request.
 
     Sends are paced by HubService; items with an ``attributes`` list become
     one multi-attribute read per cluster instead of one read per attribute.
     """
-    results: List[CommandResponse] = []
+    results: list[CommandResponse] = []
     for item in items:
         if item.attributes:
             result = await service.read_attrs(
@@ -132,7 +156,9 @@ async def read_attr_batch(
             )
         else:
             result = await service.read_attr(item.ieee, item.endpoint, item.cluster, item.attribute)
-        results.append(CommandResponse(correlation_id=result["correlation_id"], status=result["status"]))
+        results.append(
+            CommandResponse(correlation_id=result["correlation_id"], status=result["status"])
+        )
     return results
 
 

@@ -103,11 +103,25 @@ def test_get_graph_for_new_panel(auth_client, sample_panel):
 def test_save_and_load_graph(auth_client, sample_panel):
     graph = {
         "nodes": [
-            {"id": "n1", "type": "panel_switch_input", "pos": {"x": 10, "y": 20}, "data": {"label": "Light"}},
-            {"id": "n2", "type": "device_picker", "pos": {"x": 100, "y": 50}, "data": {"ieee": "0xabc"}},
+            {
+                "id": "n1",
+                "type": "panel_switch_input",
+                "pos": {"x": 10, "y": 20},
+                "data": {"label": "Light"},
+            },
+            {
+                "id": "n2",
+                "type": "device_picker",
+                "pos": {"x": 100, "y": 50},
+                "data": {"ieee": "0xabc"},
+            },
         ],
         "connections": [
-            {"id": "c1", "from": {"node": "n1", "output": "value"}, "to": {"node": "n2", "input": "device"}},
+            {
+                "id": "c1",
+                "from": {"node": "n1", "output": "value"},
+                "to": {"node": "n2", "input": "device"},
+            },
         ],
     }
     response = auth_client.put(f"/api/graphs/{sample_panel}", json=graph)
@@ -150,7 +164,11 @@ def test_validate_graph_valid(auth_client, sample_panel):
             {"id": "n2", "type": "device_picker", "pos": {"x": 0, "y": 0}, "data": {}},
         ],
         "connections": [
-            {"id": "c1", "from": {"node": "n1", "output": "val"}, "to": {"node": "n2", "input": "dev"}},
+            {
+                "id": "c1",
+                "from": {"node": "n1", "output": "val"},
+                "to": {"node": "n2", "input": "dev"},
+            },
         ],
     }
     response = auth_client.post(f"/api/graphs/{sample_panel}/validate", json=graph)

@@ -1,10 +1,9 @@
 """Pydantic schemas for Panel, NodeGraph and export/import."""
 
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
-
 
 # ---------------------------------------------------------------------------
 # Panel schemas
@@ -27,11 +26,11 @@ class PanelCreate(BaseModel):
 
 
 class PanelUpdate(BaseModel):
-    name: Optional[str] = Field(default=None, min_length=1, max_length=128)
-    is_enabled: Optional[bool] = None
-    sort_order: Optional[int] = None
-    collapsed: Optional[bool] = None
-    layout: Optional[PanelLayout] = None
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    is_enabled: bool | None = None
+    sort_order: int | None = None
+    collapsed: bool | None = None
+    layout: PanelLayout | None = None
 
 
 class PanelOut(BaseModel):
@@ -40,9 +39,9 @@ class PanelOut(BaseModel):
     is_enabled: bool
     sort_order: int
     collapsed: bool
-    layout: Optional[dict]
+    layout: dict | None
     created_at: datetime
-    updated_at: Optional[datetime] = None
+    updated_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
@@ -69,7 +68,9 @@ class GraphNodeData(BaseModel):
         if isinstance(v, list) and len(v) == 2:
             return {"x": float(v[0]), "y": float(v[1])}
         if not isinstance(v, dict):
-            raise ValueError("pos must be a dict or [x, y] list")
+            # Pydantic validators must raise ValueError/AssertionError to
+            # become validation errors; TypeError would escape as a 500.
+            raise ValueError("pos must be a dict or [x, y] list")  # noqa: TRY004
         return {"x": float(v.get("x", 0)), "y": float(v.get("y", 0))}
 
 
@@ -124,12 +125,12 @@ class GraphValidationResult(BaseModel):
 
 
 class ExportHeader(BaseModel):
-    format: Literal["zigbeehub_panel", "zigbeehub_panel_bundle", "zigbeehub_graph_template"] = Field(
-        ..., alias="_format"
+    format: Literal["zigbeehub_panel", "zigbeehub_panel_bundle", "zigbeehub_graph_template"] = (
+        Field(..., alias="_format")
     )
     version: str = Field(default="1.0.0", pattern=r"^\d+\.\d+\.\d+$", alias="_version")
-    exported_at: Optional[str] = Field(default=None, alias="_exported_at")
-    app_version: Optional[str] = Field(default=None, alias="_app_version")
+    exported_at: str | None = Field(default=None, alias="_exported_at")
+    app_version: str | None = Field(default=None, alias="_app_version")
 
     model_config = {"populate_by_name": True}
 

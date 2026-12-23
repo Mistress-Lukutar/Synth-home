@@ -4,15 +4,15 @@ import asyncio
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Optional, Dict, Any, List
+from typing import Any
 
 import structlog
 
 from app.exceptions import HubConnectionError
 from app.services.device_state_manager import DeviceStateManager
+from app.services.event_bus import EventBus
 from app.services.hub_client import HubClient
 from app.services.protocol import ProtocolHandler
-from app.services.event_bus import EventBus
 
 logger = structlog.get_logger(__name__)
 
@@ -38,10 +38,10 @@ class QueuedCommand:
     ieee: str
     action: str
     correlation_id: str
-    params: Optional[Dict[str, Any]] = None
-    endpoint: Optional[int] = None
+    params: dict[str, Any] | None = None
+    endpoint: int | None = None
     attempt: int = 1
-    future: Optional[asyncio.Future] = field(default=None, repr=False)
+    future: asyncio.Future | None = field(default=None, repr=False)
 
 
 class HubService:
@@ -63,24 +63,24 @@ class HubService:
     def __init__(
         self,
         event_bus: EventBus,
-        state_manager: Optional[DeviceStateManager] = None,
-        client: Optional[HubClient] = None,
+        state_manager: DeviceStateManager | None = None,
+        client: HubClient | None = None,
     ) -> None:
         self._event_bus = event_bus
         self._client = client or HubClient(ProtocolHandler(), event_bus=event_bus)
         self._client.set_on_message(self._on_hub_message)
-        self._devices: List[Dict[str, Any]] = []
+        self._devices: list[dict[str, Any]] = []
         self._bg_tasks: set[asyncio.Task] = set()
-        self._ping_task: Optional[asyncio.Task] = None
+        self._ping_task: asyncio.Task | None = None
         self._stop_ping = asyncio.Event()
         # State changes are applied by a single ordered worker: spawning one
         # task per event let rapid reports during a dimming ramp (e.g. 110
         # then 128) race for the per-device lock and leave the older value
         # persisted last.
-        self._state_events: asyncio.Queue[Dict[str, Any]] = asyncio.Queue()
-        self._state_worker: Optional[asyncio.Task] = None
+        self._state_events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._state_worker: asyncio.Task | None = None
         # Per-device command FIFOs and their consumer tasks.
-        self._device_queues: Dict[str, asyncio.Queue[QueuedCommand]] = {}
+        self._device_queues: dict[str, asyncio.Queue[QueuedCommand]] = {}
         # Outbound read pacing state.
         self._read_pace_lock = asyncio.Lock()
         self._last_read_ts = float("-inf")
@@ -102,7 +102,7 @@ class HubService:
     def is_connected(self) -> bool:
         return self._client.is_connected()
 
-    def get_port(self) -> Optional[str]:
+    def get_port(self) -> str | None:
         return self._client.get_port()
 
     async def connect(self, port: str) -> bool:
@@ -139,8 +139,8 @@ class HubService:
     # ------------------------------------------------------------------
 
     async def send_command(
-        self, ieee: str, action: str, params: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
+        self, ieee: str, action: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Queue a device command. Returns 202-style tracking info at once.
 
         The correlation_id is generated here and reused for every retry, so
@@ -188,17 +188,13 @@ class HubService:
             except asyncio.CancelledError:
                 raise
             except Exception:
-                logger.exception(
-                    "device_command_crashed", ieee=ieee, action=cmd.action
-                )
+                logger.exception("device_command_crashed", ieee=ieee, action=cmd.action)
             finally:
                 queue.task_done()
 
     async def _process_command(self, cmd: QueuedCommand) -> None:
         """Send one command, retrying terminal failures with backoff."""
-        timeout = COMMAND_RESOLVE_TIMEOUT_S.get(
-            cmd.action, COMMAND_RESOLVE_TIMEOUT_DEFAULT_S
-        )
+        timeout = COMMAND_RESOLVE_TIMEOUT_S.get(cmd.action, COMMAND_RESOLVE_TIMEOUT_DEFAULT_S)
         for attempt in range(1, COMMAND_RETRY_MAX + 1):
             if not self.is_connected():
                 logger.warning(
@@ -213,9 +209,12 @@ class HubService:
             # A lamp transitioning from off ignores plain MoveToLevel; when
             # the cache says the device is off (or unknown), send
             # MoveToLevelWithOnOff so the level applies atomically.
-            if cmd.action == "level" and cmd.endpoint is not None:
-                if not self._cached_on(cmd.ieee, cmd.endpoint):
-                    params.setdefault("with_on_off", True)
+            if (
+                cmd.action == "level"
+                and cmd.endpoint is not None
+                and not self._cached_on(cmd.ieee, cmd.endpoint)
+            ):
+                params.setdefault("with_on_off", True)
 
             self._state_manager.register_command(
                 cmd.correlation_id, cmd.ieee, cmd.endpoint, cmd.action
@@ -227,7 +226,7 @@ class HubService:
                     params,
                     correlation_id=cmd.correlation_id,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - retry loop reports via fail_pending
                 logger.warning(
                     "command_send_failed",
                     ieee=cmd.ieee,
@@ -237,9 +236,7 @@ class HubService:
                 )
                 self._state_manager.fail_pending(cmd.correlation_id, "send_failed")
 
-            outcome = await self._state_manager.wait_resolution(
-                cmd.correlation_id, timeout
-            )
+            outcome = await self._state_manager.wait_resolution(cmd.correlation_id, timeout)
             result = (outcome or {}).get("outcome")
             if result in ("resolved_by_state_change", "delivered", "completed"):
                 logger.info(
@@ -265,7 +262,9 @@ class HubService:
                 correlation_id=cmd.correlation_id,
             )
             if attempt < COMMAND_RETRY_MAX:
-                backoff = COMMAND_RETRY_BACKOFF_S[min(attempt - 1, len(COMMAND_RETRY_BACKOFF_S) - 1)]
+                backoff = COMMAND_RETRY_BACKOFF_S[
+                    min(attempt - 1, len(COMMAND_RETRY_BACKOFF_S) - 1)
+                ]
                 await asyncio.sleep(backoff)
 
         logger.warning(
@@ -297,8 +296,8 @@ class HubService:
             self._last_read_ts = time.monotonic()
 
     async def read_attr(
-        self, ieee: str, endpoint: Optional[int], cluster: str, attribute: str
-    ) -> Dict[str, Any]:
+        self, ieee: str, endpoint: int | None, cluster: str, attribute: str
+    ) -> dict[str, Any]:
         if not self.is_connected():
             raise HubConnectionError()
         await self._pace_read_send()
@@ -315,8 +314,8 @@ class HubService:
         return result
 
     async def read_attrs(
-        self, ieee: str, endpoint: Optional[int], cluster: str, attributes: List[str]
-    ) -> Dict[str, Any]:
+        self, ieee: str, endpoint: int | None, cluster: str, attributes: list[str]
+    ) -> dict[str, Any]:
         """Read several attributes of one cluster in a single ZCL frame."""
         if not self.is_connected():
             raise HubConnectionError()
@@ -336,11 +335,11 @@ class HubService:
     async def read_attr_and_wait(
         self,
         ieee: str,
-        endpoint: Optional[int],
+        endpoint: int | None,
         cluster: str,
         attribute: str,
         timeout: float = 5.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         if not self.is_connected():
             raise HubConnectionError()
         await self._pace_read_send()
@@ -354,14 +353,14 @@ class HubService:
         )
         return result
 
-    async def permit_join(self, duration: int) -> Dict[str, Any]:
+    async def permit_join(self, duration: int) -> dict[str, Any]:
         if not self.is_connected():
             raise HubConnectionError()
         result = await self._client.permit_join(duration)
         logger.info("permit_join_sent", duration=duration)
         return result
 
-    async def remove_device(self, ieee: str) -> Dict[str, Any]:
+    async def remove_device(self, ieee: str) -> dict[str, Any]:
         """Ask the firmware to drop a device from its table.
 
         Returns the ``remove_ack`` payload. ``ok=false`` with
@@ -379,7 +378,7 @@ class HubService:
         )
         return result
 
-    async def reinterview(self, ieee: str) -> Dict[str, Any]:
+    async def reinterview(self, ieee: str) -> dict[str, Any]:
         """Ask the firmware to re-interview a device (refresh endpoint list)."""
         if not self.is_connected():
             raise HubConnectionError()
@@ -391,7 +390,7 @@ class HubService:
         )
         return result
 
-    async def fetch_devices(self) -> List[Dict[str, Any]]:
+    async def fetch_devices(self) -> list[dict[str, Any]]:
         if not self.is_connected():
             raise HubConnectionError()
         try:
@@ -407,21 +406,21 @@ class HubService:
             await self._sync_devices(devices)
         return devices
 
-    def get_cached_devices(self) -> List[Dict[str, Any]]:
+    def get_cached_devices(self) -> list[dict[str, Any]]:
         return list(self._devices)
 
     # ------------------------------------------------------------------
     # Inbound hub messages
     # ------------------------------------------------------------------
 
-    def _on_hub_message(self, data: Dict[str, Any]) -> None:
+    def _on_hub_message(self, data: dict[str, Any]) -> None:
         """Handle incoming messages from the hub (called from reader task via callback)."""
         evt = data.get("evt") or data.get("event")
         self._stats["events_received"] += 1
 
         if evt == "device_list":
             raw_devices = data.get("devices", [])
-            mapped: List[Dict[str, Any]] = []
+            mapped: list[dict[str, Any]] = []
             for d in raw_devices:
                 ep_list = d.get("endpoints", [])
                 mapped.append(
@@ -481,7 +480,7 @@ class HubService:
 
         self._spawn_background(self._event_bus.publish("hub_message", {"data": data}))
 
-    async def _handle_hub_error(self, data: Dict[str, Any]) -> None:
+    async def _handle_hub_error(self, data: dict[str, Any]) -> None:
         """React to firmware ``error`` events instead of ignoring them.
 
         ``invalid_json`` / ``busy`` mean a command line was lost before it
@@ -491,9 +490,7 @@ class HubService:
         message = data.get("message", "unknown")
         self._stats["hub_errors"] += 1
         correlation_id = data.get("correlation_id")
-        logger.warning(
-            "hub_error_event", message=message, correlation_id=correlation_id
-        )
+        logger.warning("hub_error_event", message=message, correlation_id=correlation_id)
         if message not in ("invalid_json", "busy"):
             return
         if correlation_id:
@@ -503,14 +500,14 @@ class HubService:
             if oldest:
                 logger.info("oldest_pending_failed", correlation_id=oldest, reason=message)
 
-    async def _handle_command_failed(self, data: Dict[str, Any]) -> None:
+    async def _handle_command_failed(self, data: dict[str, Any]) -> None:
         """Resolve a pending command the firmware rejected outright."""
         correlation_id = data.get("correlation_id")
         if not correlation_id:
             return
         self._state_manager.fail_pending(correlation_id, "command_failed")
 
-    async def _sync_devices(self, devices: List[Dict[str, Any]]) -> None:
+    async def _sync_devices(self, devices: list[dict[str, Any]]) -> None:
         """Persist or update device topology in the database.
 
         The in-memory cache is merged rather than replaced, so attribute state
@@ -526,12 +523,12 @@ class HubService:
 
     def _merge_device_list(
         self,
-        cached: List[Dict[str, Any]],
-        db_devices: List[Dict[str, Any]],
+        cached: list[dict[str, Any]],
+        db_devices: list[dict[str, Any]],
         seen_ieees: set[str],
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Merge DB topology into the cached list, preserving cached state."""
-        merged: List[Dict[str, Any]] = []
+        merged: list[dict[str, Any]] = []
         for dev in db_devices:
             ieee = dev["ieee"]
             cached_dev = next((d for d in cached if d.get("ieee") == ieee), None)
@@ -545,7 +542,7 @@ class HubService:
         merged = [d for d in merged if d["ieee"] in seen_ieees]
         return merged
 
-    async def _handle_ping_result(self, data: Dict[str, Any]) -> None:
+    async def _handle_ping_result(self, data: dict[str, Any]) -> None:
         """Update online state from a firmware ping_result event."""
         ieee = data.get("ieee")
         online = bool(data.get("online", False))
@@ -553,7 +550,7 @@ class HubService:
             return
         await self._state_manager.set_device_online(ieee, online)
 
-    async def _handle_command_status(self, data: Dict[str, Any]) -> None:
+    async def _handle_command_status(self, data: dict[str, Any]) -> None:
         """Delegate command status events to the state manager."""
         status = data.get("status")
         ieee = data.get("ieee_addr")
@@ -561,7 +558,7 @@ class HubService:
         correlation_id = data.get("correlation_id")
         await self._state_manager.on_command_status(correlation_id, status, ieee, cluster)
 
-    async def _handle_ack(self, data: Dict[str, Any], evt: str) -> None:
+    async def _handle_ack(self, data: dict[str, Any], evt: str) -> None:
         """Handle *_ack events (on_ack, off_ack, toggle_ack, level_ack, etc.)."""
         correlation_id = data.get("correlation_id")
         ok = data.get("ok", False)
@@ -571,7 +568,7 @@ class HubService:
         await self._state_manager.on_ack(correlation_id, bool(ok), error)
         logger.info("ack_received", evt=evt, correlation_id=correlation_id, ok=ok)
 
-    async def _handle_state_change(self, data: Dict[str, Any]) -> None:
+    async def _handle_state_change(self, data: dict[str, Any]) -> None:
         """Merge attribute reports into device state."""
         ieee = data.get("ieee_addr")
         if not ieee:
@@ -615,7 +612,7 @@ class HubService:
                 )
 
     def _update_cached_device_state(
-        self, ieee: str, endpoint_id: Optional[int], updates: dict
+        self, ieee: str, endpoint_id: int | None, updates: dict
     ) -> None:
         """Update the in-memory device cache (used by graph executors)."""
         for dev in self._devices:
@@ -718,7 +715,7 @@ class HubService:
         for key in self._stats:
             self._stats[key] = 0
 
-    async def ping_device(self, ieee: str) -> Dict[str, Any]:
+    async def ping_device(self, ieee: str) -> dict[str, Any]:
         """Send a single liveness ping to a device and track the result."""
         correlation_id = self._new_correlation_id()
         # Register the response future BEFORE sending: a fast reply would

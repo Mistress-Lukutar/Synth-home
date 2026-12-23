@@ -78,8 +78,7 @@ def create_app() -> FastAPI:
             )
         if was_created and generated_password is not None:
             logger.warning(
-                "Generated admin password (change after first login): "
-                + generated_password
+                "Generated admin password (change after first login): " + generated_password
             )
 
         # Domain event bus
@@ -98,13 +97,12 @@ def create_app() -> FastAPI:
             logger.exception("sanitize_color_caps_failed")
 
         # Hub service (stateful singleton bound to app lifespan)
-        hub_service = HubService(
-            event_bus=event_bus, state_manager=device_state_manager
-        )
+        hub_service = HubService(event_bus=event_bus, state_manager=device_state_manager)
         app.state.hub_service = hub_service
 
         # Node registry (populated once at startup)
         from app.services.node_registry import create_node_registry
+
         node_registry = create_node_registry()
         app.state.node_registry = node_registry
 

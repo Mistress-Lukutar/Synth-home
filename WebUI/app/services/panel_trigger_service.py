@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -138,15 +139,24 @@ class PanelTriggerService:
             try:
                 self._scheduler.remove_job(job_id)
                 logger.debug("panel_trigger_job_removed", panel_id=panel_id, job_id=job_id)
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001 - cleanup must not block re-registration
+                logger.debug("panel_trigger_job_removal_failed", panel_id=panel_id, job_id=job_id)
 
         for event_type, handler in self._panel_handlers.pop(panel_id, []):
             try:
                 self._event_bus.unsubscribe(event_type, handler)
-                logger.debug("panel_trigger_handler_removed", panel_id=panel_id, event=event_type)
-            except Exception:
-                pass
+                # NB: structlog reserves the ``event`` kwarg; use event_type.
+                logger.debug(
+                    "panel_trigger_handler_removed",
+                    panel_id=panel_id,
+                    event_type=event_type,
+                )
+            except Exception:  # noqa: BLE001 - cleanup must not block re-registration
+                logger.debug(
+                    "panel_trigger_handler_removal_failed",
+                    panel_id=panel_id,
+                    event_type=event_type,
+                )
 
     def _register_schedule_trigger(self, panel_id: int, node: GraphNode) -> str | None:
         data = node.data or {}
@@ -174,7 +184,7 @@ class PanelTriggerService:
                         cron=cron_str,
                     )
                     return None
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - invalid cron skips the job
                 logger.warning(
                     "cron_parse_failed",
                     panel_id=panel_id,
@@ -199,8 +209,13 @@ class PanelTriggerService:
             day_of_week = "*"
             if days_str:
                 mapping = {
-                    "mon": "mon", "tue": "tue", "wed": "wed",
-                    "thu": "thu", "fri": "fri", "sat": "sat", "sun": "sun",
+                    "mon": "mon",
+                    "tue": "tue",
+                    "wed": "wed",
+                    "thu": "thu",
+                    "fri": "fri",
+                    "sat": "sat",
+                    "sun": "sun",
                 }
                 parts = [p.strip().lower() for p in str(days_str).split(",") if p.strip()]
                 valid = [mapping.get(p, p) for p in parts if mapping.get(p, p) in mapping.values()]
@@ -214,7 +229,7 @@ class PanelTriggerService:
                     month="*",
                     day_of_week=day_of_week,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - invalid time skips the job
                 logger.warning(
                     "schedule_trigger_parse_failed",
                     panel_id=panel_id,
@@ -246,7 +261,7 @@ class PanelTriggerService:
                 job_id=job_id,
             )
             return job_id
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - registration failure is logged, not fatal
             logger.warning(
                 "schedule_trigger_registration_failed",
                 panel_id=panel_id,
@@ -286,7 +301,7 @@ class PanelTriggerService:
                 job_id=job_id,
             )
             return job_id
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - registration failure is logged, not fatal
             logger.warning(
                 "interval_trigger_registration_failed",
                 panel_id=panel_id,

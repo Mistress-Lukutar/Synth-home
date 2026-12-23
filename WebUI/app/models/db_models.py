@@ -63,9 +63,7 @@ class NodeGraph(Base):
     __tablename__ = "node_graphs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    panel_id: Mapped[int] = mapped_column(
-        ForeignKey("panels.id", ondelete="CASCADE"), unique=True
-    )
+    panel_id: Mapped[int] = mapped_column(ForeignKey("panels.id", ondelete="CASCADE"), unique=True)
     version: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)

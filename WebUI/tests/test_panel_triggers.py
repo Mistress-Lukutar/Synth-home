@@ -9,7 +9,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.models.db_models import GraphNode
 from app.services.event_bus import EventBus
 from app.services.graph_executor import GraphExecutor
-from app.services.node_executors.logic import FlowIfExecutor, FlowDelayExecutor, FlowOrExecutor
+from app.services.node_executors.logic import FlowDelayExecutor, FlowIfExecutor, FlowOrExecutor
 from app.services.node_executors.trigger import (
     TriggerDeviceEventExecutor,
     TriggerIntervalExecutor,
@@ -129,18 +129,21 @@ class TestTelemetryRecordExecutor:
 
         ex = TelemetryRecordExecutor()
         node = GraphNode(
-            id="r1", graph_id=1, type="telemetry_record",
+            id="r1",
+            graph_id=1,
+            type="telemetry_record",
             data={"device": "rec-1", "key": "power_w", "endpoint": 1},
         )
         hub = MagicMock()
-        hub.get_cached_devices.return_value = [
-            {"ieee": "rec-1", "state": {"1": {"power_w": 12.5}}}
-        ]
+        hub.get_cached_devices.return_value = [{"ieee": "rec-1", "state": {"1": {"power_w": 12.5}}}]
         bus = MagicMock()
         bus.publish = AsyncMock()
         ctx = ExecutionContext(
-            panel_id=1, graph_id=1, hub_service=hub,
-            panel_state_service=None, event_bus=bus,
+            panel_id=1,
+            graph_id=1,
+            hub_service=hub,
+            panel_state_service=None,
+            event_bus=bus,
         )
         result = await ex.execute(ctx, node, {"trigger": True})
         assert result["recorded"] is True
@@ -157,18 +160,21 @@ class TestTelemetryRecordExecutor:
 
         ex = TelemetryRecordExecutor()
         node = GraphNode(
-            id="r1", graph_id=1, type="telemetry_record",
+            id="r1",
+            graph_id=1,
+            type="telemetry_record",
             data={"device": "rec-2", "key": "power_w", "endpoint": 1},
         )
         hub = MagicMock()
-        hub.get_cached_devices.return_value = [
-            {"ieee": "rec-2", "state": {"1": {"on": True}}}
-        ]
+        hub.get_cached_devices.return_value = [{"ieee": "rec-2", "state": {"1": {"on": True}}}]
         bus = MagicMock()
         bus.publish = AsyncMock()
         ctx = ExecutionContext(
-            panel_id=1, graph_id=1, hub_service=hub,
-            panel_state_service=None, event_bus=bus,
+            panel_id=1,
+            graph_id=1,
+            hub_service=hub,
+            panel_state_service=None,
+            event_bus=bus,
         )
         result = await ex.execute(ctx, node, {"trigger": True})
         assert result == {"device": None, "recorded": False, "value": None}
@@ -182,15 +188,18 @@ class TestTelemetryRecordExecutor:
 
         ex = TelemetryRecordExecutor()
         node = GraphNode(
-            id="r1", graph_id=1, type="telemetry_record",
+            id="r1",
+            graph_id=1,
+            type="telemetry_record",
             data={"device": "rec-3", "key": "power_w", "endpoint": 1},
         )
         hub = MagicMock()
-        hub.get_cached_devices.return_value = [
-            {"ieee": "rec-3", "state": {"1": {"power_w": 7.0}}}
-        ]
+        hub.get_cached_devices.return_value = [{"ieee": "rec-3", "state": {"1": {"power_w": 7.0}}}]
         ctx = ExecutionContext(
-            panel_id=1, graph_id=1, hub_service=hub, panel_state_service=None,
+            panel_id=1,
+            graph_id=1,
+            hub_service=hub,
+            panel_state_service=None,
         )
         result = await ex.execute(ctx, node, {"trigger": False})
         assert result["recorded"] is False
@@ -208,11 +217,12 @@ class TestTelemetryRecordExecutor:
             {"ieee": "rec-4", "state": {"1": {"voltage_v": 230.0}}}
         ]
         ctx = ExecutionContext(
-            panel_id=1, graph_id=1, hub_service=hub, panel_state_service=None,
+            panel_id=1,
+            graph_id=1,
+            hub_service=hub,
+            panel_state_service=None,
         )
-        result = await ex.execute(
-            ctx, node, {"trigger": True, "device": {"ieee": "rec-4"}}
-        )
+        result = await ex.execute(ctx, node, {"trigger": True, "device": {"ieee": "rec-4"}})
         assert result["recorded"] is True
         assert result["value"] == 230.0
         assert [value for _, value in telemetry_history.query("rec-4", "voltage_v", 60)] == [230.0]
@@ -221,6 +231,7 @@ class TestTelemetryRecordExecutor:
 class TestReadExecutors:
     async def test_read_on_off_no_device(self):
         from app.services.node_executors.device import ReadOnOffExecutor
+
         ex = ReadOnOffExecutor()
         node = GraphNode(id="r1", graph_id=1, type="read_on_off", data={"endpoint": 1})
         result = await ex.execute(None, node, {})
@@ -228,22 +239,22 @@ class TestReadExecutors:
 
     async def test_read_level_no_hub(self):
         from app.services.node_executors.device import ReadLevelExecutor
+
         ex = ReadLevelExecutor()
         node = GraphNode(id="r1", graph_id=1, type="read_level", data={"endpoint": 1})
         result = await ex.execute(None, node, {"device": {"ieee": "aa"}})
         assert result == {"device": {"ieee": "aa"}, "level": 0}
 
     async def test_read_color_with_mock_hub(self):
-        from app.services.node_executors.device import ReadColorExecutor
-        from app.services.node_executors.base import ExecutionContext
         from unittest.mock import MagicMock
+
+        from app.services.node_executors.base import ExecutionContext
+        from app.services.node_executors.device import ReadColorExecutor
 
         ex = ReadColorExecutor()
         node = GraphNode(id="r1", graph_id=1, type="read_color", data={"endpoint": 1})
         hub = MagicMock()
-        hub.get_cached_devices.return_value = [
-            {"ieee": "aa", "state": {"1": {"color": "#ff0000"}}}
-        ]
+        hub.get_cached_devices.return_value = [{"ieee": "aa", "state": {"1": {"color": "#ff0000"}}}]
         ctx = ExecutionContext(panel_id=1, graph_id=1, hub_service=hub, panel_state_service=None)
         result = await ex.execute(ctx, node, {"device": {"ieee": "aa"}})
         assert result == {"device": {"ieee": "aa"}, "color": "#ff0000"}
@@ -251,11 +262,14 @@ class TestReadExecutors:
 
 class TestDeviceActionExecutors:
     async def test_set_color_uses_config_fallback(self):
+        from unittest.mock import AsyncMock, MagicMock
+
         from app.services.node_executors.device import DeviceSetColorExecutor
-        from unittest.mock import MagicMock, AsyncMock
 
         ex = DeviceSetColorExecutor()
-        node = GraphNode(id="c1", graph_id=1, type="device_set_color", data={"color": "#ff0000", "endpoint": 1})
+        node = GraphNode(
+            id="c1", graph_id=1, type="device_set_color", data={"color": "#ff0000", "endpoint": 1}
+        )
         hub = MagicMock()
         hub.is_connected.return_value = True
         hub.send_command = AsyncMock(return_value={"correlation_id": "x"})
@@ -269,17 +283,21 @@ class TestDeviceActionExecutors:
 
     async def test_set_level_no_device(self):
         from app.services.node_executors.device import DeviceSetLevelExecutor
+
         ex = DeviceSetLevelExecutor()
         node = GraphNode(id="l1", graph_id=1, type="device_set_level", data={"level": 200})
         result = await ex.execute(None, node, {"trigger": True})
         assert result == {"device": None, "ack": False}
 
     async def test_set_level_sends_level_param(self):
+        from unittest.mock import AsyncMock, MagicMock
+
         from app.services.node_executors.device import DeviceSetLevelExecutor
-        from unittest.mock import MagicMock, AsyncMock
 
         ex = DeviceSetLevelExecutor()
-        node = GraphNode(id="l1", graph_id=1, type="device_set_level", data={"level": 200, "endpoint": 1})
+        node = GraphNode(
+            id="l1", graph_id=1, type="device_set_level", data={"level": 200, "endpoint": 1}
+        )
         hub = MagicMock()
         hub.is_connected.return_value = True
         hub.send_command = AsyncMock(return_value={"correlation_id": "x"})
@@ -294,18 +312,27 @@ class TestDeviceActionExecutors:
 
     async def test_set_ct_no_device(self):
         from app.services.node_executors.device import DeviceSetColorTemperatureExecutor
+
         ex = DeviceSetColorTemperatureExecutor()
-        node = GraphNode(id="ct1", graph_id=1, type="device_set_color_temperature", data={"ct": 300})
+        node = GraphNode(
+            id="ct1", graph_id=1, type="device_set_color_temperature", data={"ct": 300}
+        )
         result = await ex.execute(None, node, {"trigger": True})
         assert result == {"device": None, "ack": False}
 
     async def test_set_ct_sends_color_ct_action(self):
-        from app.services.node_executors.device import DeviceSetColorTemperatureExecutor
+        from unittest.mock import AsyncMock, MagicMock
+
         from app.services.commands import DeviceCommand
-        from unittest.mock import MagicMock, AsyncMock
+        from app.services.node_executors.device import DeviceSetColorTemperatureExecutor
 
         ex = DeviceSetColorTemperatureExecutor()
-        node = GraphNode(id="ct1", graph_id=1, type="device_set_color_temperature", data={"ct": 300, "endpoint": 1})
+        node = GraphNode(
+            id="ct1",
+            graph_id=1,
+            type="device_set_color_temperature",
+            data={"ct": 300, "endpoint": 1},
+        )
         hub = MagicMock()
         hub.is_connected.return_value = True
         hub.send_command = AsyncMock(return_value={"correlation_id": "x"})
@@ -320,19 +347,25 @@ class TestDeviceActionExecutors:
 
     async def test_color_temperature_picker_outputs_mireds(self):
         from app.services.node_executors.device import ColorTemperaturePickerExecutor
+
         ex = ColorTemperaturePickerExecutor()
-        node = GraphNode(id="ctp", graph_id=1, type="color_temperature_picker", data={"kelvin": 4000})
+        node = GraphNode(
+            id="ctp", graph_id=1, type="color_temperature_picker", data={"kelvin": 4000}
+        )
         result = await ex.execute(None, node, {})
         assert result["ct"] == 250  # 1_000_000 / 4000
 
     async def test_color_temperature_picker_clamps_and_defaults(self):
         from app.services.node_executors.device import ColorTemperaturePickerExecutor
+
         ex = ColorTemperaturePickerExecutor()
         node = GraphNode(id="ctp", graph_id=1, type="color_temperature_picker", data={})
         result = await ex.execute(None, node, {})
         assert result["ct"] == 250  # default 4000K
 
-        node2 = GraphNode(id="ctp2", graph_id=1, type="color_temperature_picker", data={"kelvin": 2000})
+        node2 = GraphNode(
+            id="ctp2", graph_id=1, type="color_temperature_picker", data={"kelvin": 2000}
+        )
         result2 = await ex.execute(None, node2, {})
         assert result2["ct"] == int(1_000_000 / 2700)  # clamped to min 2700
 
@@ -436,7 +469,9 @@ class TestPanelTriggerService:
             assert len(svc._panel_handlers.get(42, [])) == 1
 
             # Publish matching event
-            await event_bus.publish("device_event", {"event": "state_change", "data": {"ieee": "aa:bb"}})
+            await event_bus.publish(
+                "device_event", {"event": "state_change", "data": {"ieee": "aa:bb"}}
+            )
             await asyncio.sleep(0.05)
             graph_executor.run.assert_awaited_once()
 
@@ -465,7 +500,9 @@ class TestPanelTriggerService:
             svc._register_device_event_trigger(42, node)
 
             # Publish non-matching event
-            await event_bus.publish("device_event", {"event": "device_joined", "data": {"ieee": "aa:bb"}})
+            await event_bus.publish(
+                "device_event", {"event": "device_joined", "data": {"ieee": "aa:bb"}}
+            )
             await asyncio.sleep(0.05)
             graph_executor.run.assert_not_awaited()
         finally:
@@ -604,10 +641,16 @@ class TestPanelTriggerInterval:
 
             # Garbage value -> default 60 s; below-minimum -> clamped to 1 s.
             node_bad = GraphNode(
-                id="t1", graph_id=1, type="trigger_interval", data={"interval_s": "abc"},
+                id="t1",
+                graph_id=1,
+                type="trigger_interval",
+                data={"interval_s": "abc"},
             )
             node_low = GraphNode(
-                id="t2", graph_id=1, type="trigger_interval", data={"interval_s": 0},
+                id="t2",
+                graph_id=1,
+                type="trigger_interval",
+                data={"interval_s": 0},
             )
             job_bad = scheduler.get_job(svc._register_interval_trigger(42, node_bad))
             job_low = scheduler.get_job(svc._register_interval_trigger(42, node_low))

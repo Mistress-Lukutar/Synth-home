@@ -1,6 +1,6 @@
 """Executors for panel UI nodes."""
 
-from app.services.node_executors.base import NodeExecutor, ExecutionContext, register_executor
+from app.services.node_executors.base import ExecutionContext, NodeExecutor, register_executor
 
 
 @register_executor
@@ -46,7 +46,9 @@ class PanelIntOutputExecutor(NodeExecutor):
         if triggered:
             value = inputs.get("value", 0)
             if ctx.panel_state_service is not None:
-                ctx.panel_state_service.set_output_value(ctx.panel_id, f"_out_{node.id}", int(value))
+                ctx.panel_state_service.set_output_value(
+                    ctx.panel_id, f"_out_{node.id}", int(value)
+                )
         return {}
 
 
@@ -59,7 +61,9 @@ class PanelTextOutputExecutor(NodeExecutor):
         if triggered:
             value = inputs.get("value", "")
             if ctx.panel_state_service is not None:
-                ctx.panel_state_service.set_output_value(ctx.panel_id, f"_out_{node.id}", str(value))
+                ctx.panel_state_service.set_output_value(
+                    ctx.panel_id, f"_out_{node.id}", str(value)
+                )
         return {}
 
 
@@ -70,11 +74,8 @@ class PanelFloatOutputExecutor(NodeExecutor):
     async def execute(self, ctx: ExecutionContext, node, inputs):
         triggered = bool(inputs.get("trigger", False))
         value = inputs.get("value")
-        if triggered and value is not None:
-            if ctx.panel_state_service is not None:
-                ctx.panel_state_service.set_output_value(
-                    ctx.panel_id, f"_out_{node.id}", float(value)
-                )
+        if triggered and value is not None and ctx.panel_state_service is not None:
+            ctx.panel_state_service.set_output_value(ctx.panel_id, f"_out_{node.id}", float(value))
         return {}
 
 
@@ -83,5 +84,6 @@ class PanelChartExecutor(NodeExecutor):
     node_type = "panel_chart"
 
     async def execute(self, ctx: ExecutionContext, node, inputs):
-        # Pure frontend widget: the dashboard polls the history REST API.
+        # Pure frontend widget: loads the history REST API on mount and
+        # refreshes on telemetry_recorded SSE events (no background polling).
         return {}

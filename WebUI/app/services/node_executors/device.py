@@ -3,8 +3,8 @@
 import structlog
 
 from app.services import telemetry_history
-from app.services.node_executors.base import NodeExecutor, ExecutionContext, register_executor
 from app.services.commands import DeviceCommand
+from app.services.node_executors.base import ExecutionContext, NodeExecutor, register_executor
 
 logger = structlog.get_logger(__name__)
 
@@ -73,7 +73,7 @@ class DeviceSetOnOffExecutor(NodeExecutor):
             result = await ctx.hub_service.send_command(ieee, action)
             logger.info("device_set_on_off_executed", ieee=ieee, action=action)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
             logger.warning("device_set_on_off_failed", ieee=ieee, error=str(exc))
             return {"device": device, "ack": False, "error": str(exc)}
 
@@ -114,7 +114,7 @@ class DeviceSetColorExecutor(NodeExecutor):
             result = await ctx.hub_service.send_command(ieee, DeviceCommand.COLOR, params)
             logger.info("device_set_color_executed", ieee=ieee, color=color, endpoint=endpoint)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
             logger.warning("device_set_color_failed", ieee=ieee, error=str(exc))
             return {"device": device, "ack": False, "error": str(exc)}
 
@@ -155,7 +155,7 @@ class DeviceSetLevelExecutor(NodeExecutor):
             )
             logger.info("device_set_level_executed", ieee=ieee, level=level, endpoint=endpoint)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
             logger.warning("device_set_level_failed", ieee=ieee, error=str(exc))
             return {"device": device, "ack": False, "error": str(exc)}
 
@@ -196,7 +196,7 @@ class DeviceSetColorTemperatureExecutor(NodeExecutor):
             )
             logger.info("device_set_ct_executed", ieee=ieee, ct=ct, endpoint=endpoint)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
             logger.warning("device_set_ct_failed", ieee=ieee, error=str(exc))
             return {"device": device, "ack": False, "error": str(exc)}
 
@@ -222,6 +222,7 @@ class ColorTemperaturePickerExecutor(NodeExecutor):
 # ---------------------------------------------------------------------------
 # Read device state (blocking read_attr where possible)
 # ---------------------------------------------------------------------------
+
 
 @register_executor
 class ReadOnOffExecutor(NodeExecutor):
@@ -384,7 +385,7 @@ class ReadColorExecutor(NodeExecutor):
                 await ctx.hub_service.read_attr(ieee, endpoint, "0x0300", "0x0008")
                 await ctx.hub_service.read_attr(ieee, endpoint, "0x0300", "0x0003")
                 await ctx.hub_service.read_attr(ieee, endpoint, "0x0300", "0x0004")
-            except Exception:
+            except Exception:  # noqa: BLE001 - refresh is best-effort
                 logger.debug("read_color_background_refresh_failed", ieee=ieee)
 
         state = _resolve_device_state(ctx, node, inputs)
