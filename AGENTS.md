@@ -189,6 +189,27 @@ Windows dev PC only; the Pi flashes prebuilt artifacts from the repo.
   `sudo systemctl start zigbeehub-webui.service`. Offsets must match
   `firmware/dist/manifest.json`.
 
+## Xiaomi Private Cluster (0xFCC0)
+
+Xiaomi/Lumi devices push telemetry that standard clusters omit (on the Aqara
+H2 plug: voltage, current, device temperature, energy). The firmware decodes
+the flat TLV heartbeat (attributes `0xFF01` / `0x00F7`, cluster `0xFCC0`) in
+`components/zb_xiaomi` and re-emits it as state changes on cluster `0xFCC0`
+with the TLV element id as attribute id; some firmware generations only push
+it when bound, so the interview binds the cluster and the WebUI polls
+attributes `0x00F7`/`0xFF01` as a fallback.
+
+Decoded state keys (see `DeviceStateManager._apply_attr_to_state`):
+`temperature_c` (element 3), `power_outages` (element 5, minus one),
+`energy_kwh`/`energy_wh` (element 149), `voltage_v` (element 150, 0.1 V
+units), `current_ma` (element 151), `power_w` (element 152). Plain cluster
+attributes (0x0200/0x0202/0x0203/0x0206/0x020B/0x0517) pass through as
+`0xFCC0` state changes for future mapping.
+
+Endpoint/cluster lists can go stale (truncated by `ZB_MAX_CLUSTERS_PER_EP`
+interviews on older firmware); `POST /api/devices/{ieee}/reinterview` drops
+the stored list and re-runs the interview.
+
 ## WebUI State Management
 
 The WebUI uses a single authority for persisted device state.
