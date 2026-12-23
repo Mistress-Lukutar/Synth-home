@@ -1,6 +1,6 @@
 {
-    "commit":  "76d0cd003c8e76477baf633261b97168b8c1f809",
-    "built_at":  "2026-12-23T22:13:19Z",
+    "commit":  "4e89331a6958ec1017db7ca71bb2dad151a16e83",
+    "built_at":  "2026-12-23T22:20:17Z",
     "files":  [
                   {
                       "offset":  "0x0",
@@ -15,7 +15,7 @@
                   {
                       "offset":  "0x10000",
                       "path":  "zigbee_hub.bin",
-                      "sha256":  "fde53c13b2a7d9e340d255c51cbc0e6ee68e4453c87ab811c7f81964899ce786"
+                      "sha256":  "8aed10dc4b3de219b2ade9d925b5ca3fd821a5cf1266ea3c872b3053164ade37"
                   }
               ],
     "port":  "/dev/ttyACM0",
