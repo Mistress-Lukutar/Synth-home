@@ -7,7 +7,7 @@ packages = ["app"]
 
 [project]
 name = "zigbeehub-webui"
-version = "0.1.0"
+version = "0.2.0"
 description = "FastAPI web GUI for ZigbeeHUB (USB Serial)"
 readme = "README.md"
 license = { text = "MIT" }

@@ -129,6 +129,23 @@
               </div>
             </template>
           </template>
+
+          <!-- Power meter telemetry (Analog Input / Metering / Electrical
+               Measurement): watts, energy, voltage, current -->
+          <div v-if="hasMetering(ep)" class="metering-row">
+            <span v-if="getState(ep.id, 'power_w') !== undefined" class="metric metric-power">
+              {{ Number(getState(ep.id, 'power_w')).toFixed(1) }} W
+            </span>
+            <span v-if="getState(ep.id, 'energy_wh') !== undefined" class="metric">
+              {{ (Number(getState(ep.id, 'energy_wh')) / 1000).toFixed(3) }} kWh
+            </span>
+            <span v-if="getState(ep.id, 'voltage_v') !== undefined" class="metric">
+              {{ getState(ep.id, 'voltage_v') }} V
+            </span>
+            <span v-if="getState(ep.id, 'current_ma') !== undefined" class="metric">
+              {{ (Number(getState(ep.id, 'current_ma')) / 1000).toFixed(2) }} A
+            </span>
+          </div>
         </div>
       </div>
       <div v-if="!(device.endpoints || []).length" class="endpoint-row">
@@ -262,6 +279,13 @@ async function remove() {
 
 function hasCluster(ep: any, clusterId: number): boolean {
   return (ep.clusters || []).includes(clusterId)
+}
+
+// A power meter shows telemetry chips instead of (or beside) lamp controls:
+// Analog Input (watts), Metering (energy), Electrical Measurement (V/A).
+function hasMetering(ep: any): boolean {
+  const clusters = ep.clusters || []
+  return clusters.includes(12) || clusters.includes(1794) || clusters.includes(2820)
 }
 
 function getState(epId: number, key: string): any {
@@ -593,6 +617,16 @@ async function setCt(epId: number, ct: number) {
   text-align: right;
   font-family: 'SF Mono', Monaco, monospace;
 }
+
+/* Power meter telemetry chips */
+.metering-row { display: flex; gap: 14px; flex-wrap: wrap; padding: 2px 0; }
+.metric {
+  font-size: 0.8rem;
+  color: #aaa;
+  font-family: 'SF Mono', Monaco, monospace;
+  white-space: nowrap;
+}
+.metric-power { color: #00ff88; font-weight: 600; }
 
 .btn-icon {
   background: rgba(255,255,255,0.05);

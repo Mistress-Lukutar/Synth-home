@@ -572,6 +572,25 @@ class DeviceStateManager:
             else:
                 ep_state["color"] = value
                 cached_updates["color"] = value
+        elif cluster_id == 0x000C and attr_id == 0x0055:
+            # Analog Input present value: live power draw in watts. Power
+            # meters (e.g. Aqara H2 plug) expose it on a dedicated endpoint.
+            ep_state["power_w"] = round(float(value), 2)
+            cached_updates["power_w"] = ep_state["power_w"]
+        elif cluster_id == 0x0702 and attr_id == 0x0000:
+            # Metering current summation: energy in raw Wh (divisor 1000 on
+            # the plug class; the UI converts to kWh for display).
+            ep_state["energy_wh"] = int(value)
+            cached_updates["energy_wh"] = ep_state["energy_wh"]
+        elif cluster_id == 0x0B04:
+            if attr_id == 0x0505:
+                # Electrical Measurement RMS voltage: volts as reported.
+                ep_state["voltage_v"] = int(value)
+                cached_updates["voltage_v"] = ep_state["voltage_v"]
+            elif attr_id == 0x0508:
+                # Electrical Measurement RMS current: milliamps as reported.
+                ep_state["current_ma"] = int(value)
+                cached_updates["current_ma"] = ep_state["current_ma"]
 
     @staticmethod
     def _cache_static_attr_in_endpoints(

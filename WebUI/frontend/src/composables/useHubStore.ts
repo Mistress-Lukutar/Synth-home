@@ -576,6 +576,17 @@ async function pollDevices() {
         if (!_isStaticCached(ep, '0x0300', '0x400C')) colorAttrs.push('0x400C')
         items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x0300', attribute: '0x0008', attributes: colorAttrs })
       }
+      // Power meters: live watts on Analog Input, energy on Metering,
+      // voltage/current on Electrical Measurement (e.g. Aqara H2 plug).
+      if (clusters.includes(12)) {
+        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x000C', attribute: '0x0055', attributes: ['0x0055'] })
+      }
+      if (clusters.includes(1794)) {
+        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x0702', attribute: '0x0000', attributes: ['0x0000'] })
+      }
+      if (clusters.includes(2820)) {
+        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x0B04', attribute: '0x0505', attributes: ['0x0505', '0x0508'] })
+      }
     }
     if (endpoints.length === 0) {
       items.push({ ieee: device.ieee, endpoint: 1, cluster: '0x0006', attribute: '0x0000', attributes: ['0x0000'] })
