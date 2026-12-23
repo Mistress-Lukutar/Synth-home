@@ -11,7 +11,13 @@ extern "C" {
 #define ZB_DEVICE_NAME_LEN       32
 #define ZB_MAX_DEVICES           32
 #define ZB_MAX_EP_PER_DEVICE     4
-#define ZB_MAX_CLUSTERS_PER_EP   8
+/* 8 truncated power meters (10 input + 2 output clusters on EP1); 16 also
+ * leaves headroom for private-cluster lists. Old NVS blobs (cap 8) are
+ * migrated in zb_device_mgr_load. */
+#define ZB_MAX_CLUSTERS_PER_EP   16
+/* Cluster cap of stored tables before ZB_MAX_CLUSTERS_PER_EP grew; devices
+ * with endpoints at this count are treated as truncated and re-interviewed. */
+#define ZB_MAX_CLUSTERS_PER_EP_LEGACY 8
 
 typedef struct {
 	uint8_t  ep_id;

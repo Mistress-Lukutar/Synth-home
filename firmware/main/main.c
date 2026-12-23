@@ -41,6 +41,34 @@ static void reporting_reconfig_task(void *arg)
 	}
 	/* Give the network a moment to settle before the ZCL burst. */
 	vTaskDelay(pdMS_TO_TICKS(2000));
+
+	/* Devices whose stored endpoints sit at the legacy cluster cap were
+	 * likely truncated by the old interview; re-interview them (staggered,
+	 * the interview context is single-slot) so the full cluster list,
+	 * including private clusters, lands in the table. */
+	uint8_t count = 0;
+	const zb_device_record_t *devs = zb_device_mgr_get_all(&count);
+	(void)count;
+	for (int i = 0; i < ZB_MAX_DEVICES; i++) {
+		if (devs[i].ieee_addr == 0ULL) {
+			continue;
+		}
+		bool truncated = false;
+		for (uint8_t e = 0; e < devs[i].endpoint_count; e++) {
+			if (devs[i].endpoints[e].cluster_count ==
+			    ZB_MAX_CLUSTERS_PER_EP_LEGACY) {
+				truncated = true;
+				break;
+			}
+		}
+		if (truncated) {
+			ESP_LOGI(TAG, "Re-interviewing truncated device 0x%016llX",
+				 (unsigned long long)devs[i].ieee_addr);
+			zb_device_mgr_start_interview(devs[i].ieee_addr);
+			vTaskDelay(pdMS_TO_TICKS(3000));
+		}
+	}
+
 	zb_device_mgr_reconfigure_reporting();
 	vTaskDelete(NULL);
 }

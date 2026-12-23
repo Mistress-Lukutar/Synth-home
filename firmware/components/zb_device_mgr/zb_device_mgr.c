@@ -21,6 +21,30 @@
 static const char *TAG = "zb_device_mgr";
 
 static zb_device_record_t s_device_table[ZB_MAX_DEVICES];
+
+/* Legacy NVS layout (ZB_MAX_CLUSTERS_PER_EP_LEGACY): used only to migrate
+ * stored tables written before the cluster cap grew (zb_device_mgr_load). */
+typedef struct {
+	uint8_t  ep_id;
+	uint16_t clusters[ZB_MAX_CLUSTERS_PER_EP_LEGACY];
+	uint8_t  cluster_count;
+	bool     supports_hs;
+	bool     supports_xy;
+	bool     supports_ct;
+	bool     supports_color_loop;
+} zb_endpoint_info_legacy_t;
+
+typedef struct {
+	uint64_t ieee_addr;
+	uint16_t network_addr;
+	uint8_t  device_type;
+	uint8_t  power_source;
+	zb_endpoint_info_legacy_t endpoints[ZB_MAX_EP_PER_DEVICE];
+	uint8_t  endpoint_count;
+	char     friendly_name[ZB_DEVICE_NAME_LEN];
+} zb_device_record_legacy_t;
+
+static zb_device_record_legacy_t s_legacy_table[ZB_MAX_DEVICES];
 static SemaphoreHandle_t  s_mutex = NULL;
 static SemaphoreHandle_t  s_interview_mutex = NULL;
 
@@ -711,6 +735,40 @@ esp_err_t zb_device_mgr_load(void)
 	} else if (err != ESP_OK) {
 		ESP_LOGE(TAG, "Failed to load device table: %s", esp_err_to_name(err));
 	} else if (len != sizeof(s_device_table)) {
+		/* Migrate a table written with the old 8-clusters-per-EP cap. */
+		if (len == sizeof(s_legacy_table)) {
+			size_t lsize = sizeof(s_legacy_table);
+			esp_err_t lerr = nvs_storage_get_blob("zb_devs", "device_table",
+							      s_legacy_table, &lsize);
+			if (lerr == ESP_OK && lsize == len) {
+				for (int i = 0; i < ZB_MAX_DEVICES; i++) {
+					zb_device_record_t *dst = &s_device_table[i];
+					const zb_device_record_legacy_t *src = &s_legacy_table[i];
+					if (src->ieee_addr == 0ULL) {
+						continue;
+					}
+					dst->ieee_addr    = src->ieee_addr;
+					dst->network_addr = src->network_addr;
+					dst->device_type  = src->device_type;
+					dst->power_source = src->power_source;
+					dst->endpoint_count = src->endpoint_count;
+					memcpy(dst->friendly_name, src->friendly_name,
+					       sizeof(dst->friendly_name));
+					for (uint8_t e = 0; e < src->endpoint_count; e++) {
+						zb_endpoint_info_t *dep = &dst->endpoints[e];
+						const zb_endpoint_info_legacy_t *sep = &src->endpoints[e];
+						dep->ep_id = sep->ep_id;
+						dep->cluster_count = sep->cluster_count;
+						memcpy(dep->clusters, sep->clusters,
+						       sep->cluster_count * sizeof(uint16_t));
+					}
+				}
+				s_save_table();
+				ESP_LOGI(TAG, "Migrated device table from legacy layout");
+				xSemaphoreGive(s_mutex);
+				return ESP_OK;
+			}
+		}
 		ESP_LOGW(TAG, "Device table size mismatch (%d vs %d), resetting",
 			 (int)len, (int)sizeof(s_device_table));
 		memset(s_device_table, 0, sizeof(s_device_table));
