@@ -64,7 +64,9 @@ static void reporting_reconfig_task(void *arg)
 		if (truncated) {
 			ESP_LOGI(TAG, "Re-interviewing truncated device 0x%016llX",
 				 (unsigned long long)devs[i].ieee_addr);
-			zb_device_mgr_start_interview(devs[i].ieee_addr);
+			/* Clears the stored EP list first; a plain interview
+			 * would skip EPs the duplicate check already knows. */
+			zb_device_mgr_reinterview(devs[i].ieee_addr);
 			vTaskDelay(pdMS_TO_TICKS(3000));
 		}
 	}
