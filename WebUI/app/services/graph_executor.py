@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.db_models import GraphConnection, GraphNode
 from app.repositories.graph import GraphConnectionRepository, GraphNodeRepository, NodeGraphRepository
 from app.services.device_state_manager import DeviceStateManager
+from app.services.event_bus import EventBus
 from app.services.hub_service import HubService
 from app.services.node_registry import NodeRegistry
 from app.services.panel_state_service import PanelStateService
@@ -32,11 +33,13 @@ class GraphExecutor:
         panel_state_service: PanelStateService | None,
         node_registry: NodeRegistry | None = None,
         device_state_manager: DeviceStateManager | None = None,
+        event_bus: EventBus | None = None,
     ) -> None:
         self._hub_service = hub_service
         self._panel_state_service = panel_state_service
         self._node_registry = node_registry
         self._device_state_manager = device_state_manager
+        self._event_bus = event_bus
 
     async def run(
         self,
@@ -74,6 +77,7 @@ class GraphExecutor:
             panel_state_service=self._panel_state_service,
             device_state_manager=self._device_state_manager,
             triggered_node_id=triggered_node_id,
+            event_bus=self._event_bus,
         )
 
         try:

@@ -120,6 +120,7 @@ def create_app() -> FastAPI:
             panel_state_service=panel_state_service,
             node_registry=node_registry,
             device_state_manager=device_state_manager,
+            event_bus=event_bus,
         )
         app.state.graph_executor = graph_executor
 
@@ -143,6 +144,7 @@ def create_app() -> FastAPI:
             "hub_disconnected",
             "hub_message",
             "panel_output",
+            "telemetry_recorded",
         ):
             event_bus.subscribe(evt, lambda p, e=evt: _sse_bridge(e, p))
 

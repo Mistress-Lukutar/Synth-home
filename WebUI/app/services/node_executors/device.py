@@ -2,6 +2,7 @@
 
 import structlog
 
+from app.services import telemetry_history
 from app.services.node_executors.base import NodeExecutor, ExecutionContext, register_executor
 from app.services.commands import DeviceCommand
 
@@ -308,6 +309,62 @@ class ReadDeviceStateExecutor(NodeExecutor):
             if dev:
                 value = (dev.get("state") or {}).get(str(endpoint), {}).get(key)
         return {"device": device, "value": value}
+
+
+@register_executor
+class TelemetryRecordExecutor(NodeExecutor):
+    node_type = "telemetry_record"
+
+    async def execute(self, ctx: ExecutionContext, node, inputs):
+        """Capture one telemetry sample into the chart history ring buffer.
+
+        Trigger-driven by design: the panel chart only receives points when a
+        scenario wires this node to a trigger (e.g. ``trigger_interval``). The
+        value is sampled from the hub device cache, so no extra Zigbee traffic
+        is generated; keys the device never reported simply record nothing.
+        """
+        triggered = bool(inputs.get("trigger", False))
+        device = inputs.get("device")
+        ieee = device.get("ieee") if isinstance(device, dict) else str(device or "")
+        key = "power_w"
+        endpoint = 1
+        if node.data:
+            if not ieee:
+                ieee = str(node.data.get("device", "") or "")
+            key = str(node.data.get("key", "power_w"))
+            try:
+                endpoint = int(node.data.get("endpoint", 1))
+            except (TypeError, ValueError):
+                endpoint = 1
+
+        if not triggered or not ieee:
+            return {"device": device, "recorded": False, "value": None}
+
+        value: float | None = None
+        if ctx is not None and ctx.hub_service is not None:
+            cached = ctx.hub_service.get_cached_devices()
+            dev = next((d for d in cached if d.get("ieee") == ieee), None)
+            if dev:
+                raw = (dev.get("state") or {}).get(str(endpoint), {}).get(key)
+                if raw is not None:
+                    try:
+                        value = float(raw)
+                    except (TypeError, ValueError):
+                        value = None
+        if value is None:
+            logger.debug("telemetry_record_no_value", ieee=ieee, key=key, endpoint=endpoint)
+            return {"device": device, "recorded": False, "value": None}
+
+        telemetry_history.record(ieee, key, value)
+        if ctx is not None and ctx.event_bus is not None:
+            try:
+                await ctx.event_bus.publish(
+                    "telemetry_recorded", {"ieee": ieee, "key": key, "value": value}
+                )
+            except Exception:
+                logger.exception("telemetry_record_publish_failed", ieee=ieee, key=key)
+        logger.info("telemetry_recorded", ieee=ieee, key=key, value=value)
+        return {"device": device, "recorded": True, "value": value}
 
 
 @register_executor

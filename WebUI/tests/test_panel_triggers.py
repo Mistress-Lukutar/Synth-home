@@ -10,7 +10,11 @@ from app.models.db_models import GraphNode
 from app.services.event_bus import EventBus
 from app.services.graph_executor import GraphExecutor
 from app.services.node_executors.logic import FlowIfExecutor, FlowDelayExecutor, FlowOrExecutor
-from app.services.node_executors.trigger import TriggerScheduleExecutor, TriggerDeviceEventExecutor
+from app.services.node_executors.trigger import (
+    TriggerDeviceEventExecutor,
+    TriggerIntervalExecutor,
+    TriggerScheduleExecutor,
+)
 from app.services.panel_trigger_service import PanelTriggerService, parse_schedule_time
 
 
@@ -105,6 +109,113 @@ class TestTriggerDeviceEventExecutor:
         result = await ex.execute(None, node, {})
         assert result["trigger"] is True
         assert result["device"]["ieee"] == ""
+
+
+class TestTriggerIntervalExecutor:
+    async def test_emits_trigger(self):
+        ex = TriggerIntervalExecutor()
+        node = GraphNode(id="n1", graph_id=1, type="trigger_interval", data={})
+        result = await ex.execute(None, node, {})
+        assert result == {"trigger": True}
+
+
+class TestTelemetryRecordExecutor:
+    """Capture is trigger-driven: only wired (device, key) pairs land in history."""
+
+    async def test_records_cached_value_and_publishes(self):
+        from app.services import telemetry_history
+        from app.services.node_executors.base import ExecutionContext
+        from app.services.node_executors.device import TelemetryRecordExecutor
+
+        ex = TelemetryRecordExecutor()
+        node = GraphNode(
+            id="r1", graph_id=1, type="telemetry_record",
+            data={"device": "rec-1", "key": "power_w", "endpoint": 1},
+        )
+        hub = MagicMock()
+        hub.get_cached_devices.return_value = [
+            {"ieee": "rec-1", "state": {"1": {"power_w": 12.5}}}
+        ]
+        bus = MagicMock()
+        bus.publish = AsyncMock()
+        ctx = ExecutionContext(
+            panel_id=1, graph_id=1, hub_service=hub,
+            panel_state_service=None, event_bus=bus,
+        )
+        result = await ex.execute(ctx, node, {"trigger": True})
+        assert result["recorded"] is True
+        assert result["value"] == 12.5
+        points = telemetry_history.query("rec-1", "power_w", 60)
+        assert [value for _, value in points] == [12.5]
+        bus.publish.assert_awaited_once()
+        assert bus.publish.call_args[0][0] == "telemetry_recorded"
+
+    async def test_missing_value_records_nothing(self):
+        from app.services import telemetry_history
+        from app.services.node_executors.base import ExecutionContext
+        from app.services.node_executors.device import TelemetryRecordExecutor
+
+        ex = TelemetryRecordExecutor()
+        node = GraphNode(
+            id="r1", graph_id=1, type="telemetry_record",
+            data={"device": "rec-2", "key": "power_w", "endpoint": 1},
+        )
+        hub = MagicMock()
+        hub.get_cached_devices.return_value = [
+            {"ieee": "rec-2", "state": {"1": {"on": True}}}
+        ]
+        bus = MagicMock()
+        bus.publish = AsyncMock()
+        ctx = ExecutionContext(
+            panel_id=1, graph_id=1, hub_service=hub,
+            panel_state_service=None, event_bus=bus,
+        )
+        result = await ex.execute(ctx, node, {"trigger": True})
+        assert result == {"device": None, "recorded": False, "value": None}
+        assert telemetry_history.query("rec-2", "power_w", 60) == []
+        bus.publish.assert_not_awaited()
+
+    async def test_not_triggered_is_noop(self):
+        from app.services import telemetry_history
+        from app.services.node_executors.base import ExecutionContext
+        from app.services.node_executors.device import TelemetryRecordExecutor
+
+        ex = TelemetryRecordExecutor()
+        node = GraphNode(
+            id="r1", graph_id=1, type="telemetry_record",
+            data={"device": "rec-3", "key": "power_w", "endpoint": 1},
+        )
+        hub = MagicMock()
+        hub.get_cached_devices.return_value = [
+            {"ieee": "rec-3", "state": {"1": {"power_w": 7.0}}}
+        ]
+        ctx = ExecutionContext(
+            panel_id=1, graph_id=1, hub_service=hub, panel_state_service=None,
+        )
+        result = await ex.execute(ctx, node, {"trigger": False})
+        assert result["recorded"] is False
+        assert telemetry_history.query("rec-3", "power_w", 60) == []
+
+    async def test_device_from_input_port_overrides_config(self):
+        from app.services import telemetry_history
+        from app.services.node_executors.base import ExecutionContext
+        from app.services.node_executors.device import TelemetryRecordExecutor
+
+        ex = TelemetryRecordExecutor()
+        node = GraphNode(id="r1", graph_id=1, type="telemetry_record", data={"key": "voltage_v"})
+        hub = MagicMock()
+        hub.get_cached_devices.return_value = [
+            {"ieee": "rec-4", "state": {"1": {"voltage_v": 230.0}}}
+        ]
+        ctx = ExecutionContext(
+            panel_id=1, graph_id=1, hub_service=hub, panel_state_service=None,
+        )
+        result = await ex.execute(
+            ctx, node, {"trigger": True, "device": {"ieee": "rec-4"}}
+        )
+        assert result["recorded"] is True
+        assert result["value"] == 230.0
+        assert [value for _, value in telemetry_history.query("rec-4", "voltage_v", 60)] == [230.0]
 
 
 class TestReadExecutors:
@@ -442,5 +553,65 @@ class TestPanelTriggerServiceInvalidTime:
             minute_field = next(f for f in job.trigger.fields if f.name == "minute")
             assert str(hour_field) == "18"
             assert str(minute_field) == "0"
+        finally:
+            scheduler.shutdown()
+
+
+class TestPanelTriggerInterval:
+    """APScheduler interval jobs for trigger_interval nodes."""
+
+    async def test_interval_job_registered_and_removed(self):
+        scheduler = AsyncIOScheduler()
+        scheduler.start()
+        try:
+            graph_executor = MagicMock(spec=GraphExecutor)
+            graph_executor.run = AsyncMock()
+            event_bus = EventBus()
+
+            svc = PanelTriggerService(scheduler, graph_executor, event_bus)
+
+            node = GraphNode(
+                id="t1",
+                graph_id=1,
+                type="trigger_interval",
+                data={"interval_s": 5},
+            )
+            job_id = svc._register_interval_trigger(42, node)
+            assert job_id is not None
+            job = scheduler.get_job(job_id)
+            assert job is not None
+            assert job.trigger.interval.total_seconds() == 5.0
+            import inspect
+
+            assert inspect.iscoroutinefunction(job.func)
+
+            svc._panel_jobs.setdefault(42, []).append(job_id)
+            svc.remove_panel(42)
+            assert scheduler.get_job(job_id) is None
+            assert 42 not in svc._panel_jobs
+        finally:
+            scheduler.shutdown()
+
+    async def test_invalid_interval_falls_back_to_defaults(self):
+        scheduler = AsyncIOScheduler()
+        scheduler.start()
+        try:
+            graph_executor = MagicMock(spec=GraphExecutor)
+            graph_executor.run = AsyncMock()
+            event_bus = EventBus()
+
+            svc = PanelTriggerService(scheduler, graph_executor, event_bus)
+
+            # Garbage value -> default 60 s; below-minimum -> clamped to 1 s.
+            node_bad = GraphNode(
+                id="t1", graph_id=1, type="trigger_interval", data={"interval_s": "abc"},
+            )
+            node_low = GraphNode(
+                id="t2", graph_id=1, type="trigger_interval", data={"interval_s": 0},
+            )
+            job_bad = scheduler.get_job(svc._register_interval_trigger(42, node_bad))
+            job_low = scheduler.get_job(svc._register_interval_trigger(42, node_low))
+            assert job_bad is not None and job_bad.trigger.interval.total_seconds() == 60.0
+            assert job_low is not None and job_low.trigger.interval.total_seconds() == 1.0
         finally:
             scheduler.shutdown()

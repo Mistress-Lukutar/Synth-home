@@ -19,6 +19,16 @@ class TriggerScheduleExecutor(NodeExecutor):
 
 
 @register_executor
+class TriggerIntervalExecutor(NodeExecutor):
+    node_type = "trigger_interval"
+
+    async def execute(self, ctx: ExecutionContext, node, inputs):
+        # The graph was already started by the APScheduler interval job; this
+        # node just signals that the trigger is active.
+        return {"trigger": True}
+
+
+@register_executor
 class TriggerDeviceEventExecutor(NodeExecutor):
     node_type = "trigger_device_event"
 

@@ -14,6 +14,7 @@ from typing import Any, Callable
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -121,6 +122,10 @@ class PanelTriggerService:
         for node in nodes:
             if node.type == "trigger_schedule":
                 job_id = self._register_schedule_trigger(panel_id, node)
+                if job_id:
+                    self._panel_jobs.setdefault(panel_id, []).append(job_id)
+            elif node.type == "trigger_interval":
+                job_id = self._register_interval_trigger(panel_id, node)
                 if job_id:
                     self._panel_jobs.setdefault(panel_id, []).append(job_id)
             elif node.type == "trigger_device_event":
@@ -244,6 +249,46 @@ class PanelTriggerService:
         except Exception as exc:
             logger.warning(
                 "schedule_trigger_registration_failed",
+                panel_id=panel_id,
+                node_id=node.id,
+                error=str(exc),
+            )
+            return None
+
+    def _register_interval_trigger(self, panel_id: int, node: GraphNode) -> str | None:
+        data = node.data or {}
+        try:
+            interval_s = float(data.get("interval_s", 60))
+        except (TypeError, ValueError):
+            interval_s = 60.0
+        if interval_s < 1:
+            # Guard the Zigbee link against absurd chart sample rates.
+            interval_s = 1.0
+
+        job_id = f"panel_trigger_{panel_id}_{node.id}"
+
+        async def _run() -> None:
+            async with async_session() as session:
+                await self._graph_executor.run(panel_id, session, triggered_node_id=node.id)
+
+        try:
+            self._scheduler.add_job(
+                _run,
+                trigger=IntervalTrigger(seconds=interval_s),
+                id=job_id,
+                replace_existing=True,
+            )
+            logger.info(
+                "interval_trigger_registered",
+                panel_id=panel_id,
+                node_id=node.id,
+                interval_s=interval_s,
+                job_id=job_id,
+            )
+            return job_id
+        except Exception as exc:
+            logger.warning(
+                "interval_trigger_registration_failed",
                 panel_id=panel_id,
                 node_id=node.id,
                 error=str(exc),

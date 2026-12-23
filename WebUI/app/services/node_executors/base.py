@@ -7,6 +7,7 @@ import structlog
 
 from app.models.db_models import GraphNode
 from app.services.device_state_manager import DeviceStateManager
+from app.services.event_bus import EventBus
 from app.services.panel_state_service import PanelStateService
 from app.services.hub_service import HubService
 
@@ -28,6 +29,7 @@ class ExecutionContext:
         panel_state_service: PanelStateService | None,
         device_state_manager: DeviceStateManager | None = None,
         triggered_node_id: str | None = None,
+        event_bus: EventBus | None = None,
     ) -> None:
         self.panel_id = panel_id
         self.graph_id = graph_id
@@ -35,6 +37,7 @@ class ExecutionContext:
         self.panel_state_service = panel_state_service
         self.device_state_manager = device_state_manager
         self.triggered_node_id = triggered_node_id
+        self.event_bus = event_bus
         self._cache: dict[str, dict[str, Any]] = {}
 
     def get_cached(self, node_id: str) -> dict[str, Any] | None:

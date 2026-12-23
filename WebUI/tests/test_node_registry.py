@@ -43,3 +43,16 @@ def test_registry_includes_panel_nodes(auth_client):
     panel_nodes = data.get("panel", [])
     assert any(n["type"] == "panel_switch_input" for n in panel_nodes)
     assert any(n["type"] == "panel_int_output" for n in panel_nodes)
+
+
+def test_registry_includes_chart_capture_nodes(auth_client):
+    response = auth_client.get("/api/nodes/registry")
+    data = response.json()
+    triggers = data.get("trigger", [])
+    assert any(n["type"] == "trigger_interval" for n in triggers)
+    device_nodes = data.get("device", [])
+    record_nodes = [n for n in device_nodes if n["type"] == "telemetry_record"]
+    assert record_nodes, "telemetry_record node missing"
+    keys = {o["value"] for o in record_nodes[0]["config_fields"][1]["options"]}
+    assert "power_w" in keys
+    assert "on" not in keys  # history whitelist only

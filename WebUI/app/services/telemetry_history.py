@@ -3,7 +3,7 @@ File:   telemetry_history.py
 Brief:  In-memory time series of telemetry state keys for charts and gauges.
 Author: Mistress-Lukutar
 Date:   2026-12-24
-Version: v1.0.0
+Version: v1.1.0
 '''
 from __future__ import annotations
 
@@ -12,16 +12,16 @@ from collections import deque
 
 # State keys worth keeping a time series for (panel charts, consumption
 # graphs). Everything else (on/off flips, colors) is too noisy or derived.
-TELEMETRY_HISTORY_KEYS: frozenset[str] = frozenset(
-    {
-        "power_w",
-        "energy_kwh",
-        "energy_wh",
-        "voltage_v",
-        "current_ma",
-        "temperature_c",
-    }
+# Ordered tuple feeds the node registry UI; the frozenset is the fast filter.
+TELEMETRY_HISTORY_KEYS_ORDERED: tuple[str, ...] = (
+    "power_w",
+    "energy_kwh",
+    "energy_wh",
+    "voltage_v",
+    "current_ma",
+    "temperature_c",
 )
+TELEMETRY_HISTORY_KEYS: frozenset[str] = frozenset(TELEMETRY_HISTORY_KEYS_ORDERED)
 
 _MAX_POINTS_PER_KEY = 5000
 
@@ -35,7 +35,7 @@ def _norm_ieee(ieee: str) -> str:
 
 
 def record(ieee: str, key: str, value: float) -> None:
-    """Append one telemetry sample; called from the state-change worker."""
+    """Append one telemetry sample; called by the ``telemetry_record`` node."""
     if key not in TELEMETRY_HISTORY_KEYS:
         return
     points = _history.setdefault((_norm_ieee(ieee), key),

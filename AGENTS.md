@@ -223,21 +223,32 @@ is exposed to the automation/panel system as ordinary state keys:
 `power_w`, `energy_kwh`/`energy_wh`, `voltage_v`, `current_ma`,
 `temperature_c`, `power_outages`, plus `on`/`level`/color keys.
 
-- **History:** `DeviceStateManager` records whitelisted keys into an
-  in-memory ring buffer (`app/services/telemetry_history.py`);
+- **History:** trigger-driven capture only — the `telemetry_record` node
+  samples whitelisted keys from the hub device cache into an in-memory ring
+  buffer (`app/services/telemetry_history.py`) when a trigger fires, and
+  broadcasts `telemetry_recorded` over SSE. `DeviceStateManager` no longer
+  records anything by itself.
   `GET /api/devices/{ieee}/history?key=<key>&window_s=<s>` returns
   `[[epoch_s, value], ...]` newest-first for charts.
 - **Nodes:** `read_device_state` (cached state key -> float value),
-  `panel_float_output` (label/unit/decimals), `panel_chart`
-  (device + key + window; pure frontend widget polling the history API).
+  `telemetry_record` (capture a configured device+key into history on
+  trigger), `trigger_interval` (APScheduler job emitting a trigger every
+  `interval_s` seconds), `panel_float_output` (label/unit/decimals),
+  `panel_chart` (device + key + window; pure frontend widget that loads the
+  history API on mount and refreshes on `telemetry_recorded` events — no
+  background polling).
 - **Example wiring** (consumption panel): `trigger_device_event`
   (state_change, device filter) -> `read_device_state` (key=power_w) ->
   `panel_float_output`; thresholds via `math_compare` -> `flow_if` ->
-  `device_set_on_off`. Charts need no wiring: drop `panel_chart` on a panel
-  and pick device/key/window in its config.
+  `device_set_on_off`. Chart capture: `trigger_interval` (e.g. 60 s) ->
+  `telemetry_record` (device + key + endpoint); a `panel_chart` widget on
+  the same panel shows the series. Without a wired trigger nothing is
+  recorded and the chart stays empty.
 - Values reach panels only when reports arrive: mains devices push on
   change; battery devices and unbound Xiaomi clusters may need the WebUI
-  polling loop (open dashboard) or a manual `read_attr`.
+  polling loop (open dashboard) or a manual `read_attr`. `telemetry_record`
+  reads the cache, so a tick with no cached value records nothing (no fake
+  points, no extra Zigbee traffic).
 
 ## WebUI State Management
 

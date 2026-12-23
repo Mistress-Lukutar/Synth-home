@@ -3,6 +3,7 @@
 from typing import Any
 
 from app.models.node_schemas import NodeConfigField, NodePortMeta, NodeTypeMeta
+from app.services import telemetry_history
 
 
 class NodeRegistry:
@@ -321,6 +322,35 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
         ),
         NodeTypeMeta(
+            type="telemetry_record",
+            category="device",
+            label="Record Telemetry",
+            description="Capture a telemetry key into the chart history on trigger.",
+            inputs=[
+                NodePortMeta(name="trigger", label="Trigger", type="trigger"),
+                NodePortMeta(name="device", label="Device", type="device", optional=True),
+            ],
+            outputs=[
+                NodePortMeta(name="device", label="Device", type="device", optional=True),
+                NodePortMeta(name="value", label="Value", type="float", optional=True),
+                NodePortMeta(name="recorded", label="Recorded", type="bool", optional=True),
+            ],
+            config_fields=[
+                NodeConfigField(name="device", label="Device", type="device_select", required=True),
+                NodeConfigField(
+                    name="key",
+                    label="State Key",
+                    type="select",
+                    default="power_w",
+                    options=[
+                        {"value": k, "label": k}
+                        for k in telemetry_history.TELEMETRY_HISTORY_KEYS_ORDERED
+                    ],
+                ),
+                NodeConfigField(name="endpoint", label="Endpoint", type="number", default=1),
+            ],
+        ),
+        NodeTypeMeta(
             type="read_color",
             category="device",
             label="Read Color",
@@ -563,6 +593,21 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             config_fields=[
                 NodeConfigField(name="time", label="Time", type="time", default="08:00"),
                 NodeConfigField(name="days", label="Days", type="text", default="mon,tue,wed,thu,fri,sat,sun"),
+            ],
+        ),
+        NodeTypeMeta(
+            type="trigger_interval",
+            category="trigger",
+            label="Interval",
+            description="Emit a trigger every N seconds.",
+            outputs=[
+                NodePortMeta(name="trigger", label="Trigger", type="trigger"),
+            ],
+            config_fields=[
+                NodeConfigField(
+                    name="interval_s", label="Interval (s)", type="number",
+                    default=60, min=1, max=86400, step=1,
+                ),
             ],
         ),
         NodeTypeMeta(

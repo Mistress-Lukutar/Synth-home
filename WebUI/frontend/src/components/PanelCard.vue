@@ -106,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, watch, computed } from 'vue'
 import type { Panel } from '../composables/useHubStore'
 import { useHubStore } from '../composables/useHubStore'
 import * as api from '../api'
@@ -175,17 +175,14 @@ onMounted(async () => {
     loading.value = false
   }
   void loadCharts()
-  chartTimer = setInterval(() => void loadCharts(), 15000)
 })
 
-onUnmounted(() => {
-  if (chartTimer) clearInterval(chartTimer)
-})
-
-// Chart widgets pull their time series from the history REST API; the graph
-// itself stays untouched (no trigger wiring needed for display-only charts).
+// Chart widgets pull their time series from the history REST API on mount and
+// refresh when the backend records a new point (telemetry_recorded SSE event).
+// There is no background polling: capture itself only happens when a scenario
+// wires a trigger (e.g. trigger_interval) into a telemetry_record node.
 const chartData = ref<Record<string, [number, number][]>>({})
-let chartTimer: ReturnType<typeof setInterval> | null = null
+watch(() => store.state.telemetryTick, () => void loadCharts())
 
 async function loadCharts() {
   for (const node of graphNodes.value.filter((n) => n.type === 'panel_chart')) {

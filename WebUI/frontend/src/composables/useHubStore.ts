@@ -49,6 +49,9 @@ interface State {
   sseReconnectTimer: ReturnType<typeof setTimeout> | null
   refreshingDevices: boolean
   pollTimer: ReturnType<typeof setTimeout> | null
+  // Bumped on every backend telemetry_recorded event; panel charts watch it
+  // to refresh instead of polling the history API on a timer.
+  telemetryTick: number
 }
 
 const state = reactive<State>({
@@ -64,6 +67,7 @@ const state = reactive<State>({
   sseReconnectTimer: null,
   refreshingDevices: false,
   pollTimer: null,
+  telemetryTick: 0,
 })
 
 /* Attribute polling: reporting pushes changes, so a slow paced poll is only
@@ -157,6 +161,8 @@ function handleSSEMessage(msg: any) {
       state.panelOutputs[panel_id] = {}
     }
     state.panelOutputs[panel_id][node_id] = value
+  } else if (msg.type === 'telemetry_recorded') {
+    state.telemetryTick++
   }
 }
 
