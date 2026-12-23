@@ -110,9 +110,12 @@ Requires **ESP-IDF v6.0.2** installed. The project targets **ESP32-C6**.
 
 > **Note:** every successful build also publishes `firmware/dist/`
 > (bootloader, partition table, app binary plus `manifest.json` with the git
-> commit and sha256 of each file). Commit `firmware/dist/` in the same commit
-> as firmware source changes: the raspberry auto-deploy flashes the controller
-> from these artifacts (see "Deployment (Raspberry Pi)" below).
+> commit and sha256 of each file). The manifest binds the artifacts to the
+> commit that was HEAD when the build ran, so commit firmware sources first,
+> rebuild, then commit `firmware/dist/` as its own commit: the raspberry
+> auto-deploy flashes from these artifacts and skips (as stale) any commit
+> whose firmware sources are not covered by the manifest (see
+> "Deployment (Raspberry Pi)" below).
 
 ### Linux / macOS (reference only)
 
