@@ -29,17 +29,23 @@ _MAX_POINTS_PER_KEY = 5000
 _history: dict[tuple[str, str], deque[tuple[float, float]]] = {}
 
 
+def _norm_ieee(ieee: str) -> str:
+    # Firmware reports IEEE in upper case; REST callers may send either.
+    return ieee.lower()
+
+
 def record(ieee: str, key: str, value: float) -> None:
     """Append one telemetry sample; called from the state-change worker."""
     if key not in TELEMETRY_HISTORY_KEYS:
         return
-    points = _history.setdefault((ieee, key), deque(maxlen=_MAX_POINTS_PER_KEY))
+    points = _history.setdefault((_norm_ieee(ieee), key),
+                                 deque(maxlen=_MAX_POINTS_PER_KEY))
     points.append((time.time(), float(value)))
 
 
 def query(ieee: str, key: str, window_s: float) -> list[list[float]]:
     """Return ``[[epoch_s, value], ...]`` newest-first window for a key."""
-    points = _history.get((ieee, key))
+    points = _history.get((_norm_ieee(ieee), key))
     if not points:
         return []
     cutoff = time.time() - window_s
