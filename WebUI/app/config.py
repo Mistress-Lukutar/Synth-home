@@ -1,7 +1,6 @@
 """Application configuration."""
 
 from functools import lru_cache
-from typing import Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,8 +12,8 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     log_level: str = "INFO"
     cors_origins: list[str] = []
-    auto_connect_port: Optional[str] = None
-    api_key: Optional[str] = None
+    auto_connect_port: str | None = None
+    admin_password: str | None = None
 
 
 @lru_cache

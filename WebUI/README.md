@@ -14,7 +14,7 @@ Web interface for managing a Zigbee coordinator hub over USB Serial. FastAPI bac
 - **Inline scenario editing** (trigger, action, target device, schedule)
 - **Server-Sent Events (SSE)** for live hub notifications
 - **APScheduler** for cron-based scenario execution
-- **API Key authentication** + rate limiting + security headers
+- **Password authentication** (single admin, bearer tokens) + rate limiting + security headers
 
 ## Tech Stack
 
@@ -82,7 +82,7 @@ Environment variables (or `.env` in project root):
 | `HOST` | `0.0.0.0` | Bind host |
 | `LOG_LEVEL` | `INFO` | Logging level |
 | `CORS_ORIGINS` | `[]` | Allowed CORS origins |
-| `API_KEY` | `dev-key` | API authorization key (`X-API-Key` header) |
+| `ADMIN_PASSWORD` | *(generated)* | Admin login password. If unset, a random password is generated on first run and logged once (force-change on first login is requested) |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./zigbeehub.db` | SQLite database URL |
 
 ## Project Structure
@@ -136,9 +136,15 @@ static/dist/         # Built frontend (mounted as SPA)
 | `/api/scenarios/reorder` | PATCH | Reorder scenarios |
 | `/api/scenarios/{id}` | PATCH / DELETE | Update / delete scenario |
 | `/api/scenarios/{id}/trigger` | POST | Manually trigger a scenario |
+| `/api/auth/login` | POST | Exchange the admin password for a bearer token |
+| `/api/auth/me` | GET | Current user info |
+| `/api/auth/change_password` | POST | Change the admin password |
+| `/api/auth/logout` | POST | Revoke the current token |
 | `/events` | GET | SSE stream for real-time events |
 
-All endpoints (except `/health` and SSE `/events`) require the `X-API-Key` header.
+All endpoints (except `/health`, static assets, and `POST /api/auth/login`) require the
+`Authorization: Bearer <token>` header. The SSE `/events` stream also accepts the token as
+a `?token=` query parameter (EventSource cannot send headers).
 
 ### Async Command Lifecycle
 
@@ -156,10 +162,14 @@ The frontend tracks pending commands and updates UI state only upon `completed` 
 
 ## Security
 
-- API Key authentication via `X-API-Key` header
+- Single-admin password authentication: PBKDF2-HMAC-SHA256 password hashing, opaque
+  server-side bearer tokens (stored as sha256 hashes, 7-day TTL), server-side logout/revocation
+- Login throttling: 5 failed attempts per client IP per 5 minutes (HTTP 429)
 - Rate limiting middleware (30 req/min default)
 - Security headers (X-Content-Type-Options, X-Frame-Options, etc.)
 - CORS configured via `CORS_ORIGINS`
+- For internet exposure, terminate TLS in front of the server (reverse proxy) — the app itself
+  speaks plain HTTP
 
 ## License
 

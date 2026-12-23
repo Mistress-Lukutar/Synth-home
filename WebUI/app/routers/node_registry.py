@@ -4,7 +4,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
-from app.dependencies import verify_api_key
 from app.models.node_schemas import NodeTypeMeta
 from app.services.node_registry import NodeRegistry
 

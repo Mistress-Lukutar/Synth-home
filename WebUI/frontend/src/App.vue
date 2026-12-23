@@ -1,5 +1,8 @@
 <template>
-  <div class="container">
+  <!-- Auth gating: no main UI (and no SSE) until authenticated. -->
+  <LoginView v-if="!authStore.state.authenticated" />
+  <ChangePasswordView v-else-if="authStore.state.mustChangePassword" />
+  <div class="container" v-else>
     <header>
       <div class="brand">
         <img src="/favicon.svg" alt="" class="logo" />
@@ -20,12 +23,19 @@
 import { onMounted } from 'vue'
 import ConnectionPanel from './components/ConnectionPanel.vue'
 import DashboardPage from './components/DashboardPage.vue'
+import LoginView from './components/LoginView.vue'
+import ChangePasswordView from './components/ChangePasswordView.vue'
 import { useHubStore } from './composables/useHubStore'
+import { useAuthStore } from './composables/useAuthStore'
 
 const store = useHubStore()
+const authStore = useAuthStore()
 
-onMounted(() => {
-  store.loadPanels()
+onMounted(async () => {
+  await authStore.restore()
+  if (authStore.state.authenticated && !authStore.state.mustChangePassword) {
+    store.loadPanels()
+  }
 })
 </script>
 

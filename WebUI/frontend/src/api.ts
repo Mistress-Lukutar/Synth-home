@@ -1,13 +1,72 @@
 const API_BASE = ''
 
+/* ---- Auth token handling ---- */
+
+const TOKEN_KEY = 'zb_auth_token'
+
+export class ApiError extends Error {
+  status: number
+  detail?: string
+  constructor(status: number, message: string, detail?: string) {
+    super(message)
+    this.status = status
+    this.detail = detail
+  }
+}
+
+export function getAuthToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY)
+}
+
+export function setAuthToken(token: string | null) {
+  if (token) localStorage.setItem(TOKEN_KEY, token)
+  else localStorage.removeItem(TOKEN_KEY)
+}
+
+/* Central 401 interceptor: registered handlers (the auth store) clear the
+ * session and switch the app to the login view. No per-component handling. */
+type UnauthorizedHandler = () => void
+const unauthorizedHandlers: UnauthorizedHandler[] = []
+
+export function onUnauthorized(fn: UnauthorizedHandler) {
+  unauthorizedHandlers.push(fn)
+}
+
+function handleUnauthorized() {
+  setAuthToken(null)
+  for (const fn of unauthorizedHandlers) fn()
+}
+
 async function api<T>(path: string, opts?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...((opts?.headers as any) || {}) },
-    ...opts,
-  })
-  if (!res.ok) throw new Error(`${res.status}: ${res.statusText}`)
+  const isLogin = path === '/api/auth/login'
+  // Login and change-password forms surface their own errors inline, so a 401
+  // there (wrong password) must not tear down the session.
+  const showsOwnErrors = isLogin || path === '/api/auth/change_password'
+  const token = getAuthToken()
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((opts?.headers as any) || {}),
+  }
+  if (token && !isLogin) headers['Authorization'] = `Bearer ${token}`
+  const res = await fetch(`${API_BASE}${path}`, { headers, ...opts })
+  if (!res.ok) {
+    let detail: string | undefined
+    try {
+      detail = (await res.json())?.detail
+    } catch {}
+    if (res.status === 401 && !showsOwnErrors) handleUnauthorized()
+    throw new ApiError(res.status, `${res.status}: ${res.statusText}`, detail)
+  }
   return res.json()
 }
+
+// Auth
+export const login = (password: string) =>
+  api<{ token: string; username: string; must_change_password: boolean }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ password }) })
+export const getMe = () => api<{ username: string; must_change_password: boolean }>('/api/auth/me')
+export const changePassword = (oldPassword: string, newPassword: string) =>
+  api<{ ok: boolean }>('/api/auth/change_password', { method: 'POST', body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }) })
+export const logout = () => api<{ ok: boolean }>('/api/auth/logout', { method: 'POST' })
 
 export const listPorts = () => api<{ ports: string[] }>('/api/ports')
 export const connectPort = (port: string) => api<{ success: boolean; error?: string; data?: any }>('/api/connect', { method: 'POST', body: JSON.stringify({ port }) })

@@ -9,25 +9,23 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-
+from sqlalchemy import select, text
 
 from app.config import get_settings
-from app.dependencies import verify_api_key
+from app.db import async_session, engine
+from app.dependencies import require_auth, require_auth_sse
 from app.exceptions import setup_exception_handlers
+from app.middleware.logging import StructuredLoggingMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
-from app.middleware.logging import StructuredLoggingMiddleware
-from app.routers import connection, devices, network, panels, graphs, node_registry
+from app.models.db_models import SystemSetting
+from app.routers import auth, connection, devices, graphs, network, node_registry, panels
+from app.scheduler_engine import get_scheduler, start_scheduler, stop_scheduler
 from app.services import sse_manager
+from app.services.auth_service import LoginThrottle
 from app.services.device_state_manager import DeviceStateManager
 from app.services.event_bus import EventBus
 from app.services.hub_service import HubService
-
-from app.db import engine, async_session
-from sqlalchemy import select, text
-from app.models.db_models import SystemSetting
-from app.scheduler_engine import start_scheduler, stop_scheduler, get_scheduler
-
 
 logger = structlog.get_logger(__name__)
 
@@ -68,6 +66,22 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # Login throttle state (single-process uvicorn)
+        app.state.login_throttle = LoginThrottle()
+
+        # First-run admin bootstrap
+        from app.services import auth_service
+
+        async with async_session() as db:
+            was_created, generated_password = await auth_service.bootstrap_admin(
+                db, settings_obj.admin_password
+            )
+        if was_created and generated_password is not None:
+            logger.warning(
+                "Generated admin password (change after first login): "
+                + generated_password
+            )
+
         # Domain event bus
         event_bus = EventBus()
         app.state.event_bus = event_bus
@@ -95,8 +109,8 @@ def create_app() -> FastAPI:
         app.state.node_registry = node_registry
 
         # Panel state + graph executor
-        from app.services.panel_state_service import PanelStateService
         from app.services.graph_executor import GraphExecutor
+        from app.services.panel_state_service import PanelStateService
 
         panel_state_service = PanelStateService(event_bus=event_bus)
         app.state.panel_state_service = panel_state_service
@@ -152,7 +166,7 @@ def create_app() -> FastAPI:
             try:
                 await hub_service.connect(port_to_connect)
                 logger.info("auto_connect_successful", port=port_to_connect)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 — best-effort auto-connect
                 logger.warning("auto_connect_failed", error=str(e))
 
         yield
@@ -182,12 +196,15 @@ def create_app() -> FastAPI:
     app.mount("/static", StaticFiles(directory="static"), name="static")
     setup_exception_handlers(app)
 
-    app.include_router(connection, dependencies=[Depends(verify_api_key)])
-    app.include_router(devices, dependencies=[Depends(verify_api_key)])
-    app.include_router(network, dependencies=[Depends(verify_api_key)])
-    app.include_router(panels, dependencies=[Depends(verify_api_key)])
-    app.include_router(graphs, dependencies=[Depends(verify_api_key)])
-    app.include_router(node_registry, dependencies=[Depends(verify_api_key)])
+    # Auth router: /api/auth/login is exempt; its other routes use
+    # require_auth per-route. All other routers require a bearer token.
+    app.include_router(auth)
+    app.include_router(connection, dependencies=[Depends(require_auth)])
+    app.include_router(devices, dependencies=[Depends(require_auth)])
+    app.include_router(network, dependencies=[Depends(require_auth)])
+    app.include_router(panels, dependencies=[Depends(require_auth)])
+    app.include_router(graphs, dependencies=[Depends(require_auth)])
+    app.include_router(node_registry, dependencies=[Depends(require_auth)])
 
     @app.get("/health")
     async def health(request: Request) -> dict:
@@ -198,7 +215,7 @@ def create_app() -> FastAPI:
             async with engine.begin() as conn:
                 await conn.execute(text("SELECT 1"))
             db_ok = True
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 — degraded status is the fallback
             pass
         return {
             "status": "healthy" if db_ok else "degraded",
@@ -207,7 +224,7 @@ def create_app() -> FastAPI:
             "hub_port": hub.get_port(),
         }
 
-    @app.get("/events", dependencies=[Depends(verify_api_key)])
+    @app.get("/events", dependencies=[Depends(require_auth_sse)])
     async def events(request: Request) -> StreamingResponse:
         """Server-Sent Events stream for real-time hub notifications."""
         queue = sse_manager.subscribe()
@@ -256,6 +273,10 @@ def main() -> None:
         port=settings_obj.port,
         factory=True,
         reload=False,
+        # Uvicorn's access log would print full request lines including query
+        # strings, leaking the SSE auth token. StructuredLoggingMiddleware
+        # already logs method/path/status/duration without the query string.
+        access_log=False,
     )
 
 

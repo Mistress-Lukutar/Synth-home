@@ -4,10 +4,10 @@ import pytest
 
 
 @pytest.fixture
-def sample_panel_with_graph(client):
+def sample_panel_with_graph(auth_client):
     """Create a panel with a simple graph: switch -> device_on."""
     # Create panel
-    r = client.post("/api/panels", json={"name": "Test Exec Panel"})
+    r = auth_client.post("/api/panels", json={"name": "Test Exec Panel"})
     panel_id = r.json()["id"]
     # Save graph
     graph = {
@@ -22,14 +22,14 @@ def sample_panel_with_graph(client):
             {"id": "c3", "from": {"node": "dev1", "output": "device"}, "to": {"node": "cmd1", "input": "device"}},
         ],
     }
-    client.put(f"/api/graphs/{panel_id}", json=graph)
+    auth_client.put(f"/api/graphs/{panel_id}", json=graph)
     return panel_id
 
 
-def test_panel_input_runs_graph(client, sample_panel_with_graph):
+def test_panel_input_runs_graph(auth_client, sample_panel_with_graph):
     """Setting a panel input should execute the graph and return execution result."""
     panel_id = sample_panel_with_graph
-    response = client.post(
+    response = auth_client.post(
         f"/api/panels/{panel_id}/input",
         json={"node_id": "sw1", "value": True},
     )
@@ -41,19 +41,19 @@ def test_panel_input_runs_graph(client, sample_panel_with_graph):
     assert data["execution"]["executed_nodes"] == 3
 
 
-def test_panel_state_reflects_input(client, sample_panel_with_graph):
+def test_panel_state_reflects_input(auth_client, sample_panel_with_graph):
     """Panel state should store the input value after it is set."""
     panel_id = sample_panel_with_graph
-    client.post(f"/api/panels/{panel_id}/input", json={"node_id": "sw1", "value": True})
-    response = client.get(f"/api/panels/{panel_id}/state")
+    auth_client.post(f"/api/panels/{panel_id}/input", json={"node_id": "sw1", "value": True})
+    response = auth_client.get(f"/api/panels/{panel_id}/state")
     assert response.status_code == 200
     data = response.json()
     assert data["inputs"]["sw1"] is True
 
 
-def test_primitive_const_bool_execution(client):
+def test_primitive_const_bool_execution(auth_client):
     """A graph with only primitive nodes should execute correctly."""
-    r = client.post("/api/panels", json={"name": "Primitive Test"})
+    r = auth_client.post("/api/panels", json={"name": "Primitive Test"})
     panel_id = r.json()["id"]
     graph = {
         "nodes": [
@@ -62,16 +62,16 @@ def test_primitive_const_bool_execution(client):
         ],
         "connections": [],
     }
-    client.put(f"/api/graphs/{panel_id}", json=graph)
-    response = client.post(f"/api/panels/{panel_id}/input", json={"node_id": "b1", "value": True})
+    auth_client.put(f"/api/graphs/{panel_id}", json=graph)
+    response = auth_client.post(f"/api/panels/{panel_id}/input", json={"node_id": "b1", "value": True})
     assert response.status_code == 200
     # const_bool has no trigger outputs, so only the triggered node itself executes
     assert response.json()["execution"]["executed_nodes"] == 1
 
 
-def test_unknown_node_type_skipped_gracefully(client):
+def test_unknown_node_type_skipped_gracefully(auth_client):
     """Unknown node types should be skipped without crashing the graph."""
-    r = client.post("/api/panels", json={"name": "Unknown Node Test"})
+    r = auth_client.post("/api/panels", json={"name": "Unknown Node Test"})
     panel_id = r.json()["id"]
     graph = {
         "nodes": [
@@ -80,13 +80,13 @@ def test_unknown_node_type_skipped_gracefully(client):
         ],
         "connections": [],
     }
-    client.put(f"/api/graphs/{panel_id}", json=graph)
-    response = client.post(f"/api/panels/{panel_id}/input", json={"node_id": "known", "value": 0})
+    auth_client.put(f"/api/graphs/{panel_id}", json=graph)
+    response = auth_client.post(f"/api/panels/{panel_id}/input", json={"node_id": "known", "value": 0})
     assert response.status_code == 200
     # Only const_int executed, custom_xyz skipped
     assert response.json()["execution"]["executed_nodes"] == 1
 
 
-def test_panel_input_not_found(client):
-    response = client.post("/api/panels/99999/input", json={"node_id": "x", "value": 1})
+def test_panel_input_not_found(auth_client):
+    response = auth_client.post("/api/panels/99999/input", json={"node_id": "x", "value": 1})
     assert response.status_code == 404

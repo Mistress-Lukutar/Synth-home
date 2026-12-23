@@ -44,7 +44,8 @@ async def _seed_device():
         await session.commit()
 
 
-def test_list_devices(mock_hub, client):
+def test_list_devices(mock_hub, auth_client):
+    client = auth_client
     asyncio = pytest.importorskip("asyncio")
     asyncio.run(_seed_device())
     client.app.state.hub_service = mock_hub
@@ -57,7 +58,8 @@ def test_list_devices(mock_hub, client):
     assert data["devices"][0]["name"] == "Lamp"
 
 
-def test_send_command(mock_hub, client):
+def test_send_command(mock_hub, auth_client):
+    client = auth_client
     client.app.state.hub_service = mock_hub
     response = client.post(
         "/api/devices/00:11:22:33:44:55:66:77/command",
@@ -68,7 +70,8 @@ def test_send_command(mock_hub, client):
     assert data["correlation_id"] == "abc-123"
 
 
-def test_rename_device(client):
+def test_rename_device(auth_client):
+    client = auth_client
     asyncio = pytest.importorskip("asyncio")
     asyncio.run(_seed_device())
     response = client.patch(
@@ -114,8 +117,9 @@ async def test_update_device_state_caches_static_attrs_into_endpoints():
         assert ep["ct_max"] == 454
 
 
-def test_delete_device_removes_firmware_entry_and_db_row(client):
+def test_delete_device_removes_firmware_entry_and_db_row(auth_client):
     """DELETE should call the firmware remove first, then drop the DB row + alias."""
+    client = auth_client
     asyncio = pytest.importorskip("asyncio")
     asyncio.run(_seed_device())
     event_bus = EventBus()
@@ -136,8 +140,9 @@ def test_delete_device_removes_firmware_entry_and_db_row(client):
     asyncio.run(_assert_gone())
 
 
-def test_delete_device_survives_hub_unreachable(client):
+def test_delete_device_survives_hub_unreachable(auth_client):
     """A disconnected hub must not block the DB cleanup (ghost rows must die)."""
+    client = auth_client
     asyncio = pytest.importorskip("asyncio")
     asyncio.run(_seed_device())
     event_bus = EventBus()

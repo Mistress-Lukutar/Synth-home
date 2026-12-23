@@ -1,6 +1,6 @@
 """Custom exceptions and exception handlers for the ZigbeeHUB WebUI."""
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -27,8 +27,31 @@ class HubCommandError(HubError):
         super().__init__(message)
 
 
+class AuthHTTPException(HTTPException):
+    """Auth failure that keeps the standard ``{"detail": ...}`` response shape.
+
+    The generic StarletteHTTPException handler below wraps every HTTPException
+    in the ``{"success": false, "error": ...}`` envelope; auth responses must
+    use the ``detail`` shape instead, so they are raised as this subclass and
+    handled by a dedicated handler.
+    """
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        """Initialize with an HTTP status code and detail message."""
+        super().__init__(status_code=status_code, detail=detail)
+
+
 def setup_exception_handlers(app: FastAPI) -> None:
     """Register exception handlers on the FastAPI application."""
+
+    @app.exception_handler(AuthHTTPException)
+    async def auth_exception_handler(
+        request: Request, exc: AuthHTTPException
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+        )
 
     @app.exception_handler(HubConnectionError)
     async def hub_connection_error_handler(

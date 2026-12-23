@@ -3,7 +3,8 @@
 from unittest.mock import patch
 
 
-def test_list_ports_returns_list(client):
+def test_list_ports_returns_list(auth_client):
+    client = auth_client
     with patch("serial.tools.list_ports.comports", return_value=[]):
         response = client.get("/api/ports")
     assert response.status_code == 200
@@ -12,7 +13,8 @@ def test_list_ports_returns_list(client):
     assert isinstance(data["ports"], list)
 
 
-def test_status_when_disconnected(client):
+def test_status_when_disconnected(auth_client):
+    client = auth_client
     response = client.get("/api/status")
     assert response.status_code == 200
     data = response.json()

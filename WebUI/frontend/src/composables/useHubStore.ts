@@ -355,7 +355,8 @@ function handlePingResult(data: any) {
 
 function startSSE() {
   if (state.evtSource) state.evtSource.close()
-  state.evtSource = new EventSource('/events')
+  // EventSource cannot set headers, so the auth token travels as a query param.
+  state.evtSource = new EventSource(`/events?token=${encodeURIComponent(api.getAuthToken() || '')}`)
   state.evtSource.onopen = () => {
     state.sseReconnectDelay = 1000
   }
@@ -367,16 +368,24 @@ function startSSE() {
       logEvent('SSE raw: ' + e.data)
     }
   }
-  state.evtSource.onerror = () => {
+  state.evtSource.onerror = async () => {
     logEvent('SSE error / disconnected')
     state.evtSource?.close()
     state.evtSource = null
     if (!state.sseReconnectTimer && state.isConnected) {
-      state.sseReconnectTimer = setTimeout(() => {
-        state.sseReconnectTimer = null
-        startSSE()
-      }, state.sseReconnectDelay)
-      state.sseReconnectDelay = Math.min(state.sseReconnectDelay * 2, 30000)
+      // The stream may have failed authentication (bad/expired token). Verify
+      // before reconnecting: a 401 trips the central interceptor in api.ts,
+      // which clears the session and closes the SSE loop via stopSSE.
+      try {
+        await api.getMe()
+      } catch {}
+      if (!state.sseReconnectTimer && state.isConnected) {
+        state.sseReconnectTimer = setTimeout(() => {
+          state.sseReconnectTimer = null
+          startSSE()
+        }, state.sseReconnectDelay)
+        state.sseReconnectDelay = Math.min(state.sseReconnectDelay * 2, 30000)
+      }
     }
   }
 }
@@ -592,6 +601,7 @@ export function useHubStore() {
     refreshDevices,
     refreshPorts,
     restoreConnection,
+    stopSSE,
     loadPanels,
     reorderPanels,
     pollDevices,
