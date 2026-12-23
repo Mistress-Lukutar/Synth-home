@@ -356,7 +356,7 @@ function handlePingResult(data: any) {
 function startSSE() {
   if (state.evtSource) state.evtSource.close()
   // EventSource cannot set headers, so the auth token travels as a query param.
-  state.evtSource = new EventSource(`/events?token=${encodeURIComponent(api.getAuthToken() || '')}`)
+  state.evtSource = new EventSource(`./events?token=${encodeURIComponent(api.getAuthToken() || '')}`)
   state.evtSource.onopen = () => {
     state.sseReconnectDelay = 1000
   }

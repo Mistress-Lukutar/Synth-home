@@ -2,7 +2,7 @@
   <div class="change-password-view">
     <div class="change-password-card">
       <div class="brand">
-        <img src="/favicon.svg" alt="" class="logo" />
+        <img :src="'./favicon.svg'" alt="" class="logo" />
         <h1>ZigbeeHUB</h1>
       </div>
       <p class="subtitle">You must change the admin password before continuing.</p>

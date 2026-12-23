@@ -5,7 +5,7 @@
   <div class="container" v-else>
     <header>
       <div class="brand">
-        <img src="/favicon.svg" alt="" class="logo" />
+        <img :src="'./favicon.svg'" alt="" class="logo" />
         <div>
           <h1>ZigbeeHUB</h1>
           <p>USB Serial Zigbee Coordinator</p>

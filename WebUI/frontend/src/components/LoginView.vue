@@ -2,7 +2,7 @@
   <div class="login-view">
     <div class="login-card">
       <div class="brand">
-        <img src="/favicon.svg" alt="" class="logo" />
+        <img :src="'./favicon.svg'" alt="" class="logo" />
         <h1>ZigbeeHUB</h1>
       </div>
       <p class="subtitle">Signed in as <strong>admin</strong></p>
