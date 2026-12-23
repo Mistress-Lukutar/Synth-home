@@ -210,6 +210,12 @@ Endpoint/cluster lists can go stale (truncated by `ZB_MAX_CLUSTERS_PER_EP`
 interviews on older firmware); `POST /api/devices/{ieee}/reinterview` drops
 the stored list and re-runs the interview.
 
+**Control quirk (Aqara H2 class, verified live):** the EP2 On/Off server is a
+ghost mirror — it flips state (and reports) without moving the relay, while
+EP1's On/Off tracks and drives the real relay. The device card therefore
+offers the On/Off toggle on EP1 only for devices that also expose an Analog
+Input EP (cluster 12, the power meter). Plain lamps keep per-EP toggles.
+
 ## Telemetry Panels, Charts and Triggers
 
 Device telemetry (see "Xiaomi Private Cluster" above plus metering clusters)

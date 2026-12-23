@@ -37,7 +37,7 @@
         <div class="ep-controls">
           <!-- On/Off toggle (cluster 0x0006 = 6) -->
           <div
-            v-if="hasCluster(ep, 6)"
+            v-if="showToggle(ep)"
             class="toggle-switch"
             :class="{ on: getState(ep.id, 'on') === true, pending: isPending(ep.id, 'on') || isPending(ep.id, 'off') || isPending(ep.id, 'toggle'), disabled: device.online === false }"
             @click="toggleOnOff(ep.id)"
@@ -285,6 +285,30 @@ async function remove() {
 
 function hasCluster(ep: any, clusterId: number): boolean {
   return (ep.clusters || []).includes(clusterId)
+}
+
+// Single-relay power-meter plugs (Aqara H2 class, Analog Input EP present)
+// expose a ghost On/Off mirror on EP2: its server flips state without moving
+// the relay (verified live: EP2 off while EP21 power stayed ~380 W). Only
+// EP1 carries the real relay state, so the toggle is offered there alone.
+function hasMeterEp(device: any): boolean {
+  return (device.endpoints || []).some(
+    (e: any) => (e.clusters || []).includes(12)
+  )
+}
+
+function relayEpId(device: any): number | undefined {
+  const eps = device.endpoints || []
+  if (eps.some((e: any) => e.id === 1 && (e.clusters || []).includes(6))) {
+    return 1
+  }
+  return eps.find((e: any) => (e.clusters || []).includes(6))?.id
+}
+
+function showToggle(ep: any): boolean {
+  if (!hasCluster(ep, 6)) return false
+  if (!hasMeterEp(props.device)) return true
+  return ep.id === relayEpId(props.device)
 }
 
 // Telemetry chips render from reported state keys, not from the cluster
