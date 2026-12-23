@@ -20,6 +20,10 @@ if [ -z "$TARGET_SHA" ]; then
     TARGET_SHA=$(git -C "$REPO" rev-parse HEAD)
     DIST_SRC="$REPO/firmware/dist"
 else
+    if ! git -C "$REPO" cat-file -e "$TARGET_SHA:firmware/dist/manifest.json" 2>/dev/null; then
+        log "no firmware/dist/manifest.json at $TARGET_SHA - nothing to flash"
+        exit 1
+    fi
     # Extract the artifacts committed at $TARGET_SHA into a temp dir.
     TMP_DIR=$(mktemp -d)
     trap 'rm -rf "$TMP_DIR"' EXIT
