@@ -61,3 +61,27 @@ class PanelTextOutputExecutor(NodeExecutor):
             if ctx.panel_state_service is not None:
                 ctx.panel_state_service.set_output_value(ctx.panel_id, f"_out_{node.id}", str(value))
         return {}
+
+
+@register_executor
+class PanelFloatOutputExecutor(NodeExecutor):
+    node_type = "panel_float_output"
+
+    async def execute(self, ctx: ExecutionContext, node, inputs):
+        triggered = bool(inputs.get("trigger", False))
+        value = inputs.get("value")
+        if triggered and value is not None:
+            if ctx.panel_state_service is not None:
+                ctx.panel_state_service.set_output_value(
+                    ctx.panel_id, f"_out_{node.id}", float(value)
+                )
+        return {}
+
+
+@register_executor
+class PanelChartExecutor(NodeExecutor):
+    node_type = "panel_chart"
+
+    async def execute(self, ctx: ExecutionContext, node, inputs):
+        # Pure frontend widget: the dashboard polls the history REST API.
+        return {}

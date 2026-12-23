@@ -286,6 +286,31 @@ class ReadLevelExecutor(NodeExecutor):
 
 
 @register_executor
+class ReadDeviceStateExecutor(NodeExecutor):
+    node_type = "read_device_state"
+
+    async def execute(self, ctx, node, inputs):
+        device = inputs.get("device")
+        ieee = device.get("ieee") if isinstance(device, dict) else str(device or "")
+        key = "power_w"
+        endpoint = 1
+        if node.data:
+            key = str(node.data.get("key", "power_w"))
+            try:
+                endpoint = int(node.data.get("endpoint", 1))
+            except (TypeError, ValueError):
+                endpoint = 1
+
+        value = None
+        if ieee and ctx is not None and ctx.hub_service is not None:
+            cached = ctx.hub_service.get_cached_devices()
+            dev = next((d for d in cached if d.get("ieee") == ieee), None)
+            if dev:
+                value = (dev.get("state") or {}).get(str(endpoint), {}).get(key)
+        return {"device": device, "value": value}
+
+
+@register_executor
 class ReadColorExecutor(NodeExecutor):
     node_type = "read_color"
 

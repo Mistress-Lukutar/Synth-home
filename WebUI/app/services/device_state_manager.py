@@ -29,6 +29,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import attributes
 
+from app.services import telemetry_history
+
 from app.db import async_session
 from app.models.db_models import Device
 from app.repositories.device import DeviceRepository
@@ -143,6 +145,10 @@ class DeviceStateManager:
                 self._apply_attr_to_state(
                     state[ep_key], cluster_id, attr_id, value, cached_updates
                 )
+                # Keep a time series of telemetry keys for panel charts.
+                for key, val in cached_updates.items():
+                    if key in telemetry_history.TELEMETRY_HISTORY_KEYS:
+                        telemetry_history.record(ieee, key, val)
                 device.state = state
                 attributes.flag_modified(device, "state")
 

@@ -42,6 +42,18 @@ class NodeRegistry:
         return type_id in self._types
 
 
+# State keys usable by telemetry read nodes and panel charts.
+_TELEMETRY_STATE_KEYS = (
+    "on",
+    "level",
+    "power_w",
+    "energy_kwh",
+    "energy_wh",
+    "voltage_v",
+    "current_ma",
+    "temperature_c",
+)
+
 # ---------------------------------------------------------------------------
 # Built-in node catalogue (Phase 2 baseline)
 # ---------------------------------------------------------------------------
@@ -284,6 +296,31 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
         ),
         NodeTypeMeta(
+            type="read_device_state",
+            category="device",
+            label="Read State Value",
+            description="Read a state/telemetry key from the cached device data.",
+            inputs=[
+                NodePortMeta(name="device", label="Device", type="device"),
+            ],
+            outputs=[
+                NodePortMeta(name="device", label="Device", type="device"),
+                NodePortMeta(name="value", label="Value", type="float"),
+            ],
+            config_fields=[
+                NodeConfigField(
+                    name="key",
+                    label="State Key",
+                    type="select",
+                    default="power_w",
+                    options=[
+                        {"value": k, "label": k} for k in _TELEMETRY_STATE_KEYS
+                    ],
+                ),
+                NodeConfigField(name="endpoint", label="Endpoint", type="number", default=1),
+            ],
+        ),
+        NodeTypeMeta(
             type="read_color",
             category="device",
             label="Read Color",
@@ -381,6 +418,49 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
             config_fields=[
                 NodeConfigField(name="label", label="Label", type="text", default="Status"),
+            ],
+        ),
+        NodeTypeMeta(
+            type="panel_float_output",
+            category="panel",
+            label="Number Display",
+            description="Display a float value with unit on the dashboard panel.",
+            inputs=[
+                NodePortMeta(name="trigger", label="Trigger", type="trigger"),
+                NodePortMeta(name="value", label="Value", type="float"),
+            ],
+            config_fields=[
+                NodeConfigField(name="label", label="Label", type="text", default="Value"),
+                NodeConfigField(name="unit", label="Unit", type="text", default=""),
+                NodeConfigField(name="decimals", label="Decimals", type="number", default=1),
+            ],
+        ),
+        NodeTypeMeta(
+            type="panel_chart",
+            category="panel",
+            label="Chart",
+            description="Line chart of a telemetry key over time (history API).",
+            config_fields=[
+                NodeConfigField(
+                    name="device",
+                    label="Device",
+                    type="device_select",
+                    required=True,
+                ),
+                NodeConfigField(
+                    name="key",
+                    label="State Key",
+                    type="select",
+                    default="power_w",
+                    options=[
+                        {"value": k, "label": k}
+                        for k in _TELEMETRY_STATE_KEYS
+                        if k not in ("on", "level")
+                    ],
+                ),
+                NodeConfigField(name="window_minutes", label="Window (min)", type="number", default=60),
+                NodeConfigField(name="unit", label="Unit", type="text", default=""),
+                NodeConfigField(name="label", label="Label", type="text", default="Chart"),
             ],
         ),
         # --- Math ----------------------------------------------------------

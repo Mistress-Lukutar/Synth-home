@@ -9,6 +9,7 @@ from app.dependencies import require_connection, get_db, get_hub_service
 from app.models.schemas import CommandRequest, CommandResponse, DevicesResponse, ReadAttrBatchItem, ReadAttrRequest, RenameRequest, RenameResponse, StatusResponse
 from app.repositories.device import DeviceRepository
 from app.repositories.device_alias import DeviceAliasRepository
+from app.services import telemetry_history
 from app.services.hub_service import HubService
 
 router = APIRouter()
@@ -89,6 +90,17 @@ async def reinterview_device(
     """Re-run the device interview to refresh its endpoint/cluster list."""
     result = await service.reinterview(ieee)
     return CommandResponse(correlation_id=result["correlation_id"], status=result["status"])
+
+
+@router.get("/api/devices/{ieee}/history")
+async def device_history(
+    ieee: str,
+    key: str,
+    window_s: int = 3600,
+) -> dict:
+    """Return the telemetry time series for one device state key."""
+    points = telemetry_history.query(ieee, key, window_s)
+    return {"ieee": ieee, "key": key, "window_s": window_s, "points": points}
 
 
 @router.post("/api/devices/{ieee}/read-attr", status_code=status.HTTP_202_ACCEPTED, response_model=CommandResponse)

@@ -74,6 +74,27 @@
             <span class="control-label">{{ node.data.label || 'Status' }}</span>
             <span class="output-value">{{ outputValues[node.id] ?? '-' }}</span>
           </div>
+          <div class="control-row output" v-else-if="node.type === 'panel_float_output'">
+            <span class="control-label">{{ node.data.label || 'Value' }}</span>
+            <span class="output-value">{{ formatFloat(outputValues[node.id], node.data.decimals) }}{{ node.data.unit ? ' ' + node.data.unit : '' }}</span>
+          </div>
+          <div class="control-row chart-row" v-else-if="node.type === 'panel_chart'">
+            <div class="chart-box">
+              <div class="chart-head">
+                <span class="control-label">{{ node.data.label || 'Chart' }}</span>
+                <span class="output-value">{{ chartCurrent(node.id) }}{{ node.data.unit ? ' ' + node.data.unit : '' }}</span>
+              </div>
+              <svg class="chart-svg" viewBox="0 0 100 32" preserveAspectRatio="none">
+                <polyline
+                  :points="chartPoints(node.id)"
+                  fill="none"
+                  stroke="#00ff88"
+                  stroke-width="1"
+                  vector-effect="non-scaling-stroke"
+                />
+              </svg>
+            </div>
+          </div>
         </template>
         <div v-if="uiInputNodes.length === 0 && uiOutputNodes.length === 0" class="panel-placeholder">
           <span class="placeholder-icon">◈</span>
@@ -85,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import type { Panel } from '../composables/useHubStore'
 import { useHubStore } from '../composables/useHubStore'
 import * as api from '../api'
@@ -131,7 +152,8 @@ const uiInputNodes = computed(() =>
   graphNodes.value.filter(n => ['panel_switch_input', 'panel_int_input', 'panel_button_input'].includes(n.type))
 )
 const uiOutputNodes = computed(() =>
-  graphNodes.value.filter(n => ['panel_int_output', 'panel_text_output'].includes(n.type))
+  graphNodes.value.filter(n =>
+    ['panel_int_output', 'panel_text_output', 'panel_float_output', 'panel_chart'].includes(n.type))
 )
 
 const hasControls = computed(() => uiInputNodes.value.length > 0 || uiOutputNodes.value.length > 0)
@@ -152,7 +174,71 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+  void loadCharts()
+  chartTimer = setInterval(() => void loadCharts(), 15000)
 })
+
+onUnmounted(() => {
+  if (chartTimer) clearInterval(chartTimer)
+})
+
+// Chart widgets pull their time series from the history REST API; the graph
+// itself stays untouched (no trigger wiring needed for display-only charts).
+const chartData = ref<Record<string, [number, number][]>>({})
+let chartTimer: ReturnType<typeof setInterval> | null = null
+
+async function loadCharts() {
+  for (const node of graphNodes.value.filter((n) => n.type === 'panel_chart')) {
+    const ieee = node.data?.device
+    if (!ieee) continue
+    const key = node.data?.key || 'power_w'
+    const win = (Number(node.data?.window_minutes) || 60) * 60
+    try {
+      const res = await api.getDeviceHistory(ieee, key, win)
+      chartData.value[node.id] = res.points || []
+    } catch (e) {
+      // keep stale points on transient failures
+    }
+  }
+}
+
+function formatFloat(v: unknown, decimals?: number): string {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return '-'
+  return n.toFixed(decimals ?? 1)
+}
+
+function chartCurrent(nodeId: string): string {
+  const pts = chartData.value[nodeId] || []
+  if (!pts.length) return '-'
+  return formatFloat(pts[0][1], 1)
+}
+
+function chartPoints(nodeId: string): string {
+  const pts = chartData.value[nodeId] || []
+  if (pts.length < 2) return ''
+  const sorted = [...pts].sort((a, b) => a[0] - b[0])
+  const t0 = sorted[0][0]
+  const t1 = sorted[sorted.length - 1][0]
+  let vmin = Infinity
+  let vmax = -Infinity
+  for (const p of sorted) {
+    vmin = Math.min(vmin, p[1])
+    vmax = Math.max(vmax, p[1])
+  }
+  if (vmin === vmax) {
+    vmin -= 1
+    vmax += 1
+  }
+  const span = t1 - t0 || 1
+  return sorted
+    .map((p) => {
+      const x = ((p[0] - t0) / span) * 100
+      const y = 32 - ((p[1] - vmin) / (vmax - vmin)) * 32
+      return `${x.toFixed(2)},${y.toFixed(2)}`
+    })
+    .join(' ')
+}
 
 async function onInputChange(nodeId: string, value: any) {
   inputValues.value[nodeId] = value
@@ -360,6 +446,23 @@ function getButtonStyle(node: GraphNode) {
   font-size: 0.9rem;
   color: #00ff88;
   font-weight: 600;
+}
+
+/* Chart widget */
+.chart-row { display: block; }
+.chart-box { width: 100%; }
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.chart-svg {
+  width: 100%;
+  height: 48px;
+  display: block;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
 }
 
 /* Toggle switch */
