@@ -236,6 +236,55 @@ if ($Clean) {
 
 Invoke-IdfCommand -Label "Building ZigbeeHUB project" -LogFile $buildLog -Arguments @('build')
 
+# --- Publish flash artifacts ---
+# The raspberry auto-deploy flashes the controller from firmware/dist/ (see
+# deploy/zh-flash.sh), so every build refreshes the artifacts plus a manifest
+# binding them to a git commit. Commit dist together with firmware sources.
+function Publish-DistArtifacts {
+    $distDir = Join-Path $projectRoot 'dist'
+    New-Item -ItemType Directory -Path $distDir -Force | Out-Null
+
+    $commit = (& git rev-parse HEAD).Trim()
+    if ([string]::IsNullOrWhiteSpace((& git status --porcelain))) {
+        $dirty = $false
+    } else {
+        $dirty = $true
+    }
+
+    $layout = @(
+        @{ Offset = '0x0';     Source = 'build\bootloader\bootloader.bin';            Name = 'bootloader.bin' },
+        @{ Offset = '0x8000';  Source = 'build\partition_table\partition-table.bin';  Name = 'partition-table.bin' },
+        @{ Offset = '0x10000'; Source = 'build\zigbee_hub.bin';                        Name = 'zigbee_hub.bin' }
+    )
+    $files = @()
+    foreach ($item in $layout) {
+        $source = Join-Path $projectRoot $item.Source
+        if (-not (Test-Path -Path $source -PathType Leaf)) {
+            throw "Build artifact missing: $($item.Source)"
+        }
+        $target = Join-Path $distDir $item.Name
+        Copy-Item -LiteralPath $source -Destination $target -Force
+        $files += @{
+            offset = $item.Offset
+            path   = $item.Name
+            sha256 = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLower()
+        }
+    }
+
+    $manifest = @{
+        commit   = $commit
+        dirty    = $dirty
+        built_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        chip     = 'esp32c6'
+        port     = '/dev/ttyACM0'
+        files    = $files
+    }
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $distDir 'manifest.json') -Encoding UTF8
+    Write-Host "Published firmware/dist artifacts for commit $commit (dirty=$dirty)" -ForegroundColor Green
+}
+
+Publish-DistArtifacts
+
 # --- Flash ---
 if ($BuildOnly) {
     Write-Host "Build-only mode requested, skipping flash." -ForegroundColor Green

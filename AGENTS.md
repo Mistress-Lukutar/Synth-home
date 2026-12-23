@@ -108,6 +108,12 @@ Requires **ESP-IDF v6.0.2** installed. The project targets **ESP32-C6**.
 > The script automatically strips the `MSYSTEM` environment variable from its
 > process environment so ESP-IDF can activate.
 
+> **Note:** every successful build also publishes `firmware/dist/`
+> (bootloader, partition table, app binary plus `manifest.json` with the git
+> commit and sha256 of each file). Commit `firmware/dist/` in the same commit
+> as firmware source changes: the raspberry auto-deploy flashes the controller
+> from these artifacts (see "Deployment (Raspberry Pi)" below).
+
 ### Linux / macOS (reference only)
 
 The helper script is Windows-only. On other systems use the standard ESP-IDF
@@ -139,6 +145,46 @@ idf.py fullclean               # clean build artifacts
 1. **Main branch**: `main` - stable releases only
 2. **Develop branch**: `develop` - integration branch
 3. **Feature branches**: `feature/{name}` - new features
+
+## Deployment (Raspberry Pi)
+
+Deployment always targets the Raspberry Pi at `lukutar@lukutar.local`
+(repo mirror at `~/Synth-home`, WebUI service `zigbeehub-webui.service`,
+ESP32 controller on `/dev/ttyACM0`). The ESP-IDF toolchain lives on the
+Windows dev PC only; the Pi flashes prebuilt artifacts from the repo.
+
+- **Auto-deploy:** `zigbeehub-deploy.timer` runs `~/bin/zh-deploy.sh`
+  every minute. The script self-updates itself (and `zh-flash.sh`) from
+  `deploy/` in the repo, pulls `origin/master`, and then:
+  - `WebUI/pyproject.toml` changed → reinstall the venv package;
+  - `WebUI/alembic/` changed → run DB migrations;
+  - `WebUI/frontend/` changed → rebuild the frontend bundle;
+  - `firmware/` changed → flash the controller via `zh-flash.sh`
+    (skipped with a warning when `firmware/dist/manifest.json` does not
+    cover the deployed commit);
+  - finally restart the WebUI service.
+- **Ops commands** (run on the Pi):
+  - `~/bin/zh-deploy.sh --force [sha]` — re-run the whole pipeline (retry
+    after an error) or move the mirror to an explicit commit (rollback) and
+    redeploy; refuses to reset a dirty mirror;
+  - `~/bin/zh-flash.sh [sha]` — flash the controller from `firmware/dist/`
+    at HEAD or at an explicit commit; stops the WebUI service during the
+    write and restarts it afterwards;
+  - `sudo -n systemctl restart zigbeehub-webui.service` — force UI restart;
+  - `journalctl -u zigbeehub-webui.service -u zigbeehub-deploy.service -n 50`
+    — inspect deploy/flash logs.
+- **sudoers:** `lukutar` has NOPASSWD rights for
+  `/bin/systemctl {stop,start,restart} zigbeehub-webui.service`
+  (`/etc/sudoers.d/`); flashing stops the service, so these rules are
+  required for the auto-deploy flash path.
+- **Manual flash fallback** (if the auto path is broken): build on the PC,
+  copy `firmware/dist/*` to the Pi, then
+  `sudo systemctl stop zigbeehub-webui.service` +
+  `~/.local/share/zh/esptool-venv/bin/esptool --chip esp32c6 -p /dev/ttyACM0
+  write_flash --flash-mode dio --flash-size 4MB --flash-freq 80m 0x0
+  bootloader.bin 0x8000 partition-table.bin 0x10000 zigbee_hub.bin` +
+  `sudo systemctl start zigbeehub-webui.service`. Offsets must match
+  `firmware/dist/manifest.json`.
 
 ## WebUI State Management
 

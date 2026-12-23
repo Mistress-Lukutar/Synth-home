@@ -1,0 +1,24 @@
+﻿{
+    "commit":  "7a3a2d84590c7e94d32fdf7c0363796eb2e0d9de",
+    "built_at":  "2026-12-23T20:49:19Z",
+    "files":  [
+                  {
+                      "offset":  "0x0",
+                      "path":  "bootloader.bin",
+                      "sha256":  "7e41dc71d32f1ceca6f1172093149d3fd5011ac79cfa97d1aa1d7eddc23c3ae4"
+                  },
+                  {
+                      "offset":  "0x8000",
+                      "path":  "partition-table.bin",
+                      "sha256":  "ff6cff3212da6bb561cb147f05dbfb13964428c79d90fe5ecb109b8c108712b0"
+                  },
+                  {
+                      "offset":  "0x10000",
+                      "path":  "zigbee_hub.bin",
+                      "sha256":  "52f475740289376fd2d24292b053386b525e22e85ead0a34b73b7f38ba2d4366"
+                  }
+              ],
+    "port":  "/dev/ttyACM0",
+    "dirty":  true,
+    "chip":  "esp32c6"
+}
