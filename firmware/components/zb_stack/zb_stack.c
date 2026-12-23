@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
 #include "zb_cmd_tracker.h"
+#include "zb_xiaomi.h"
 
 static const char *TAG = "zb_stack";
 
@@ -446,6 +447,14 @@ static void zb_stack_task(void *pvParameters)
         esp_zb_zcl_attr_list_create(0x0B04);
     if (electrical_meas_client != NULL) {
         esp_zb_cluster_list_add_custom_cluster(cluster_list, electrical_meas_client,
+                                               ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
+    }
+    /* Xiaomi private cluster: reads of the heartbeat attributes need a
+     * client descriptor like any other cluster. */
+    esp_zb_attribute_list_t *xiaomi_client =
+        esp_zb_zcl_attr_list_create(ZB_XIAOMI_CLUSTER_ID);
+    if (xiaomi_client != NULL) {
+        esp_zb_cluster_list_add_custom_cluster(cluster_list, xiaomi_client,
                                                ESP_ZB_ZCL_CLUSTER_CLIENT_ROLE);
     }
 
