@@ -22,6 +22,9 @@ build/
 zigbeehub.db
 *.db
 
+# Custom widget packages (user-installed runtime data, not repo content)
+custom_widgets/
+
 # IDE
 .vscode/
 .idea/

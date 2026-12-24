@@ -129,3 +129,57 @@ export const getNodeRegistry = () => api<Record<string, any[]>>('/api/nodes/regi
 export const setPanelInput = (panelId: number, nodeId: string, value: any) =>
   api<any>(`/api/panels/${panelId}/input`, { method: 'POST', body: JSON.stringify({ node_id: nodeId, value }) })
 export const getPanelState = (panelId: number) => api<any>(`/api/panels/${panelId}/state`)
+
+// Custom widgets
+export interface CustomWidgetManifest {
+  id: string
+  name: string
+  version: string
+  author: string
+  description: string
+  entry: string
+  entry_mtime: number
+  node_type: string
+  node_label: string
+  node_description: string
+  default_size: { w: number; h: number }
+  inputs: { name: string; label: string; type: string }[]
+  outputs: { name: string; label: string; type: string }[]
+  params: Record<string, any>[]
+}
+export const listCustomWidgets = () => api<CustomWidgetManifest[]>('/api/custom_widgets')
+export const deleteCustomWidget = (id: string) =>
+  api<{ success: boolean }>(`/api/custom_widgets/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
+/** Upload a widget package (.zip) and install it. Returns the installed manifest. */
+export async function importCustomWidget(file: File): Promise<CustomWidgetManifest> {
+  const form = new FormData()
+  form.append('file', file)
+  const token = getAuthToken()
+  const headers: Record<string, string> = {}
+  if (token) headers['Authorization'] = `Bearer ${token}`
+  // No Content-Type: the browser sets the multipart boundary itself.
+  const res = await fetch(`${API_BASE}/api/custom_widgets/import`, { method: 'POST', headers, body: form })
+  if (!res.ok) {
+    let detail: string | undefined
+    try { detail = (await res.json())?.detail } catch {}
+    if (res.status === 401) handleUnauthorized()
+    throw new ApiError(res.status, `${res.status}: ${res.statusText}`, detail)
+  }
+  return res.json()
+}
+
+/**
+ * URL of a widget's design module for dynamic import(). The auth token rides
+ * as a query param (import() cannot set headers); `v` busts the browser module
+ * cache when the package is re-imported.
+ *
+ * Resolved to an absolute URL against document.baseURI: a bare `import()`
+ * resolves relative specifiers against the *module* URL (…/assets/…), not the
+ * page, so a './api/…' path would 404. An absolute URL avoids that.
+ */
+export function customWidgetModuleUrl(w: { id: string; entry: string; entry_mtime: number }): string {
+  const token = encodeURIComponent(getAuthToken() || '')
+  const rel = `api/custom_widgets/${encodeURIComponent(w.id)}/files/${w.entry}?token=${token}&v=${w.entry_mtime}`
+  return new URL(rel, document.baseURI).href
+}

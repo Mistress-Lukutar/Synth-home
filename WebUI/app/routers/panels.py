@@ -160,7 +160,13 @@ async def get_panel_state(
     panel = await db.get(Panel, panel_id)
     if not panel:
         raise HTTPException(status_code=404, detail="Panel not found")
+    everything = panel_state.get_all_inputs(panel_id)
+    # Output values are stored under "_out_<node_id>" keys (same dict as
+    # inputs); split them so the SPA can seed widgets on load.
+    inputs = {k: v for k, v in everything.items() if not k.startswith("_out_")}
+    outputs = {k: v for k, v in everything.items() if k.startswith("_out_")}
     return {
         "panel_id": panel_id,
-        "inputs": panel_state.get_all_inputs(panel_id),
+        "inputs": inputs,
+        "outputs": outputs,
     }

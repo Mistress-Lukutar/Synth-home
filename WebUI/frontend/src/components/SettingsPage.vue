@@ -44,10 +44,49 @@
       </div>
     </div>
 
-    <!-- 4. Event Log -->
+    <!-- 4. Custom Widgets -->
+    <div class="control-panel">
+      <h2 class="panel-title">Custom Widgets</h2>
+      <p class="panel-hint">
+        Import a widget package (.zip with a manifest and design module). Installed
+        widgets appear as “Custom” nodes in the graph editor and render on dashboard
+        panels.
+      </p>
+      <div v-if="widgetError" class="form-error">{{ widgetError }}</div>
+      <div v-if="widgetSuccess" class="form-success">{{ widgetSuccess }}</div>
+
+      <div class="import-row">
+        <input
+          type="file"
+          accept=".zip,application/zip"
+          class="file-input"
+          ref="widgetFileInput"
+          @change="onWidgetFilePicked"
+        />
+        <button class="btn btn-secondary btn-small" :disabled="!widgetFile || widgetBusy" @click="doImportWidget">
+          {{ widgetBusy ? 'Working…' : 'Import widget' }}
+        </button>
+      </div>
+
+      <div v-if="widgets.length" class="widget-list">
+        <div v-for="w in widgets" :key="w.id" class="widget-row">
+          <div class="widget-row-info">
+            <span class="widget-row-name">{{ w.name }}</span>
+            <span class="widget-row-meta">v{{ w.version }} · {{ w.node_type }}</span>
+            <span v-if="w.description" class="widget-row-desc">{{ w.description }}</span>
+          </div>
+          <button class="btn btn-small btn-danger-ghost" :disabled="widgetBusy" @click="doDeleteWidget(w)">
+            Remove
+          </button>
+        </div>
+      </div>
+      <p v-else class="panel-hint">No custom widgets installed.</p>
+    </div>
+
+    <!-- 5. Event Log -->
     <EventLog />
 
-    <!-- 5. Change Password -->
+    <!-- 6. Change Password -->
     <div class="control-panel">
       <div class="panel-header">
         <h2 class="panel-title">Change Password</h2>
@@ -96,9 +135,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useHubStore } from '../composables/useHubStore'
 import * as api from '../api'
+import type { CustomWidgetManifest } from '../api'
 import ConnectionPanel from './ConnectionPanel.vue'
 import EventLog from './EventLog.vue'
 
@@ -113,6 +153,68 @@ async function doPermitJoin() {
     store.logEvent('Permit join error: ' + e.message)
   }
 }
+
+/* ---- Custom widgets ---- */
+const widgets = ref<CustomWidgetManifest[]>([])
+const widgetFile = ref<File | null>(null)
+const widgetFileInput = ref<HTMLInputElement | null>(null)
+const widgetBusy = ref(false)
+const widgetError = ref('')
+const widgetSuccess = ref('')
+
+async function loadWidgets() {
+  try {
+    widgets.value = await api.listCustomWidgets()
+  } catch (e: any) {
+    widgetError.value = 'Failed to load widgets: ' + (e.detail || e.message)
+  }
+}
+
+function onWidgetFilePicked(e: Event) {
+  const input = e.target as HTMLInputElement
+  widgetFile.value = input.files && input.files[0] ? input.files[0] : null
+  widgetError.value = ''
+  widgetSuccess.value = ''
+}
+
+async function doImportWidget() {
+  const file = widgetFile.value
+  if (!file) return
+  widgetBusy.value = true
+  widgetError.value = ''
+  widgetSuccess.value = ''
+  try {
+    const installed = await api.importCustomWidget(file)
+    widgetSuccess.value = `Installed “${installed.name}” v${installed.version}`
+    widgetFile.value = null
+    if (widgetFileInput.value) widgetFileInput.value.value = ''
+    await loadWidgets()
+  } catch (e: any) {
+    widgetError.value = 'Import failed: ' + (e.detail || e.message)
+  } finally {
+    widgetBusy.value = false
+  }
+}
+
+async function doDeleteWidget(w: CustomWidgetManifest) {
+  if (!confirm(`Remove widget “${w.name}”? Nodes using it will stop rendering.`)) return
+  widgetBusy.value = true
+  widgetError.value = ''
+  widgetSuccess.value = ''
+  try {
+    await api.deleteCustomWidget(w.id)
+    widgetSuccess.value = `Removed “${w.name}”`
+    await loadWidgets()
+  } catch (e: any) {
+    widgetError.value = 'Remove failed: ' + (e.detail || e.message)
+  } finally {
+    widgetBusy.value = false
+  }
+}
+
+onMounted(loadWidgets)
+// Reload the list whenever the backend reports an import/delete elsewhere.
+watch(() => store.state.widgetsTick, () => void loadWidgets())
 
 const oldPassword = ref('')
 const newPassword = ref('')
@@ -223,11 +325,92 @@ async function doChangePassword() {
   letter-spacing: 0.5px;
 }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-small {
+  padding: 5px 10px;
+  font-size: 11px;
+}
 .btn-secondary {
   background: rgba(255,255,255,0.1);
   color: white;
 }
 .btn-secondary:hover:not(:disabled) { background: rgba(255,255,255,0.15); }
+
+/* Custom widgets */
+.panel-hint {
+  color: #888;
+  font-size: 0.8rem;
+  margin-bottom: 12px;
+  line-height: 1.4;
+}
+.import-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.file-input {
+  color: #ccc;
+  font-size: 0.8rem;
+}
+.file-input::file-selector-button {
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  border-radius: 6px;
+  color: #fff;
+  padding: 6px 12px;
+  margin-right: 10px;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+.file-input::file-selector-button:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+.widget-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.widget-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.widget-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.widget-row-name {
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.widget-row-meta {
+  color: #ff77aa;
+  font-size: 0.72rem;
+  font-family: monospace;
+}
+.widget-row-desc {
+  color: #888;
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn-danger-ghost {
+  background: transparent;
+  border: 1px solid rgba(255, 68, 68, 0.5);
+  color: #ff6666;
+}
+.btn-danger-ghost:hover:not(:disabled) {
+  background: rgba(255, 68, 68, 0.12);
+}
 
 /* Change password form */
 .pw-form {

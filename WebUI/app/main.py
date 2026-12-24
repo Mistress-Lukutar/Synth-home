@@ -19,7 +19,16 @@ from app.middleware.logging import StructuredLoggingMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.models.db_models import SystemSetting
-from app.routers import auth, connection, devices, graphs, network, node_registry, panels
+from app.routers import (
+    auth,
+    connection,
+    custom_widgets,
+    devices,
+    graphs,
+    network,
+    node_registry,
+    panels,
+)
 from app.scheduler_engine import get_scheduler, start_scheduler, stop_scheduler
 from app.services import sse_manager
 from app.services.auth_service import LoginThrottle
@@ -106,6 +115,15 @@ def create_app() -> FastAPI:
         node_registry = create_node_registry()
         app.state.node_registry = node_registry
 
+        # Custom widget packages: scan the store and mirror every installed
+        # widget into the node registry + executor map.
+        from app.services.custom_widget_store import CustomWidgetStore
+        from app.services.node_executors.custom_widget import sync_custom_widgets
+
+        widget_store = CustomWidgetStore(settings_obj.widgets_dir)
+        app.state.custom_widget_store = widget_store
+        sync_custom_widgets(widget_store.scan(), node_registry)
+
         # Panel state + graph executor
         from app.services.graph_executor import GraphExecutor
         from app.services.panel_state_service import PanelStateService
@@ -143,6 +161,7 @@ def create_app() -> FastAPI:
             "hub_message",
             "panel_output",
             "telemetry_recorded",
+            "custom_widgets_changed",
         ):
             event_bus.subscribe(evt, lambda p, e=evt: _sse_bridge(e, p))
 
@@ -205,6 +224,9 @@ def create_app() -> FastAPI:
     app.include_router(panels, dependencies=[Depends(require_auth)])
     app.include_router(graphs, dependencies=[Depends(require_auth)])
     app.include_router(node_registry, dependencies=[Depends(require_auth)])
+    # custom_widgets carries per-route auth: the file route accepts a ?token=
+    # query param because the SPA loads design modules via dynamic import().
+    app.include_router(custom_widgets)
 
     @app.get("/health")
     async def health(request: Request) -> dict:

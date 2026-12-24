@@ -265,6 +265,54 @@ persist to the graph node `data.layout`. The Edit/View toggle switches
 between interacting with panels and moving/resizing them; in edit mode a
 properties sidebar edits the selected panel or widget.
 
+## Custom Widgets
+
+User-defined dashboard widgets that are also graph nodes. A widget package is a
+directory under `WebUI/custom_widgets/<id>/` (gitignored — runtime data, not
+repo content) holding two files:
+
+- **`widget.json`** — the manifest, the single source of truth that binds the
+  design to the graph node. Validated by `app/models/widget_schemas.py`
+  (`WidgetManifest`). Top-level: `format` (`"zigbeehub.widget"`), `format_version`
+  (`1`), `id` (`^[a-z][a-z0-9_]{0,31}$`, must equal the directory name), `name`,
+  `version` (`X.Y.Z`), `author`, `description`, `entry` (relative `*.js`/`*.mjs`).
+  The `node` block describes the graph node: `inputs` (data ports, graph →
+  widget), `outputs` (**must all be `type: "trigger"`** — these are the widget's
+  buttons), `params` (reuse `NodeConfigField`, rendered as inline config fields on
+  the graph canvas), `default_size` (`{w, h}` in grid units), optional `label` /
+  `description` / `type` override.
+- **`widget.js`** — the design module: a plain ES module loaded at runtime via
+  dynamic `import()`. It cannot resolve a bare `vue` specifier, so `main.ts`
+  exposes the Vue runtime on `globalThis.__zigbeehubWidgetSdk`. The module
+  default-exports a component options object; a `template` string is compiled by
+  the full Vue build (aliased in `vite.config.ts`). Props from `PanelCard`:
+  `values` (input values keyed by port name), `config` (manifest param defaults
+  merged with inline node edits), `panelId`, `nodeId`; it emits `button(port)`.
+
+**Wiring.** The backend auto-prepends a reserved `trigger` flow input to every
+custom node. On a flow trigger the generic `CustomWidgetExecutor`
+(`app/services/node_executors/custom_widget.py`) publishes the resolved input
+values to panel output state `_out_<node_id>` (broadcast over SSE `panel_output`,
+same path as standard output widgets). A button press arrives as
+`POST /api/panels/{id}/input` with `{"button": "<port>"}`; the executor validates
+the port against the manifest's trigger outputs and emits it so downstream nodes
+run (mirrors `panel_button_input`).
+
+**Registry sync.** `sync_custom_widgets()` mirrors installed packages into
+`NodeRegistry` (category `custom`, type `custom.<id>`) and `NODE_EXECUTORS` at
+startup and after every import/delete. Uninstalled packages drop their node type
+and executor; nodes still referencing them render a "not installed" fallback.
+
+**Storage / API.** `app/services/custom_widget_store.py` (`CustomWidgetStore`)
+scans, validates, installs from zip (zip-slip, symlink, suffix and size guarded)
+and uninstalls. `app/routers/custom_widgets.py` exposes `GET /api/custom_widgets`
+(list), `POST /api/custom_widgets/import` (multipart zip),
+`DELETE /api/custom_widgets/{id}`, and `GET /api/custom_widgets/{id}/files/{path}`
+(serves design modules/assets; auth accepts `?token=` because dynamic `import()`
+cannot set headers). Imports/deletes broadcast SSE `custom_widgets_changed`; the
+frontend (`composables/useCustomWidgets.ts`) reloads the catalogue and re-imports
+changed modules (mtime cache-bust). The Settings page imports/removes packages.
+
 ## WebUI State Management
 
 The WebUI uses a single authority for persisted device state.

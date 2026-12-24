@@ -72,6 +72,7 @@ function categoryColor(cat: string): string {
     math: '#ff5555',
     logic: '#ffff55',
     trigger: '#aa88ff',
+    custom: '#ff77aa',
   }
   return map[cat] || '#888'
 }

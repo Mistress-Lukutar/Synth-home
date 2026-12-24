@@ -22,6 +22,14 @@ class NodeRegistry:
         """Register a node type. Duplicates overwrite (last wins)."""
         self._types[meta.type] = meta
 
+    def unregister(self, type_id: str) -> bool:
+        """Remove a node type; True when it was present."""
+        return self._types.pop(type_id, None) is not None
+
+    def list_by_prefix(self, prefix: str) -> list[NodeTypeMeta]:
+        """Return all node types whose id starts with *prefix*."""
+        return [meta for type_id, meta in self._types.items() if type_id.startswith(prefix)]
+
     def get(self, type_id: str) -> NodeTypeMeta | None:
         """Retrieve metadata for a single node type."""
         return self._types.get(type_id)

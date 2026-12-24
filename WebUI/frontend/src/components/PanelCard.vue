@@ -101,6 +101,20 @@
                 />
               </svg>
             </template>
+            <template v-else-if="cw.isCustom(node.type)">
+              <component
+                v-if="cw.getComponent(node.type)"
+                :is="cw.getComponent(node.type)"
+                :values="outputValues[node.id] || {}"
+                :config="customConfigFor(node)"
+                :panel-id="panel.id"
+                :node-id="node.id"
+                @button="(port) => onCustomButton(node.id, port)"
+              />
+              <div v-else class="custom-widget-fallback">
+                {{ cw.getError(node.type) ? '⚠ widget failed to load' : 'Loading widget…' }}
+              </div>
+            </template>
           </div>
           <template v-if="editMode && selectedNodeId === node.id">
             <div
@@ -125,6 +139,7 @@ import { GRID_PX, WIDGET_MIN_W, WIDGET_MIN_H, useDashboard } from '../composable
 import type { WidgetLayout } from '../composables/useDashboard'
 import type { Panel } from '../composables/useHubStore'
 import { useHubStore } from '../composables/useHubStore'
+import { useCustomWidgets } from '../composables/useCustomWidgets'
 import * as api from '../api'
 
 interface GraphNode {
@@ -167,6 +182,7 @@ const emit = defineEmits<{
 
 const store = useHubStore()
 const dash = useDashboard()
+const cw = useCustomWidgets()
 const editingName = ref(false)
 const nameEdit = ref('')
 const nameInput = ref<HTMLInputElement | null>(null)
@@ -189,10 +205,12 @@ const outputValues = computed(() => {
   return outs
 })
 
-/** Render order: inputs first, then outputs (graph order within each group). */
+/** Render order: inputs first, then outputs, then custom widgets (graph order
+ *  within each group). Custom widget nodes are those whose type is `custom.*`. */
 const uiNodes = computed(() => [
   ...graphNodes.value.filter((n) => INPUT_TYPES.includes(n.type)),
   ...graphNodes.value.filter((n) => OUTPUT_TYPES.includes(n.type)),
+  ...graphNodes.value.filter((n) => cw.isCustom(n.type)),
 ])
 
 function isValidLayout(v: unknown): v is WidgetLayout {
@@ -207,6 +225,13 @@ function isValidLayout(v: unknown): v is WidgetLayout {
  * local-only stacked default (x=2, running cursor, h+2 gap). Defaults are
  * never persisted from here.
  */
+/** Default box for a node type: custom widgets take their manifest size. */
+function defaultSizeFor(type: string): { w: number; h: number } {
+  const manifest = cw.getManifest(type)
+  if (manifest) return manifest.default_size
+  return DEFAULT_SIZE[type] ?? { w: 22, h: 4 }
+}
+
 function buildLayouts(): void {
   const out: Record<string, WidgetLayout> = {}
   let cursor = 2
@@ -215,7 +240,7 @@ function buildLayouts(): void {
     if (isValidLayout(raw)) {
       out[node.id] = { x: raw.x, y: raw.y, w: raw.w, h: raw.h, rot: raw.rot }
     } else {
-      const d = DEFAULT_SIZE[node.type] ?? { w: 22, h: 4 }
+      const d = defaultSizeFor(node.type)
       out[node.id] = { x: 2, y: cursor, w: d.w, h: d.h, rot: 0 }
       cursor += d.h + 2
     }
@@ -223,12 +248,18 @@ function buildLayouts(): void {
   layouts.value = out
 }
 
+// Custom widget manifests arrive asynchronously; rebuild default layouts when
+// the catalogue changes so a not-yet-sized custom node gets its manifest box.
+watch(() => cw.state.manifests, () => buildLayouts())
+
 onMounted(async () => {
   try {
     const graph = await api.getGraph(props.panel.id)
     graphNodes.value = graph.nodes || []
     const state = await api.getPanelState(props.panel.id)
     inputValues.value = state.inputs || {}
+    // Seed output values (incl. custom widget values) for the initial paint.
+    store.seedPanelOutputs(props.panel.id, state.outputs || {})
   } catch (e: any) {
     console.error('Failed to load panel graph:', e)
   } finally {
@@ -323,6 +354,26 @@ async function onInputChange(nodeId: string, value: any) {
   }
 }
 
+/** Merge manifest param defaults with the node's inline-edited config. */
+function customConfigFor(node: GraphNode): Record<string, any> {
+  const manifest = cw.getManifest(node.type)
+  const out: Record<string, any> = {}
+  if (manifest) {
+    for (const p of manifest.params) out[p.name] = p.default ?? null
+  }
+  const data = node.data || {}
+  for (const key of Object.keys(data)) {
+    if (key === 'layout') continue
+    out[key] = data[key]
+  }
+  return out
+}
+
+/** A custom widget button press: forward {button: port} to the graph node. */
+function onCustomButton(nodeId: string, port: string): void {
+  void onInputChange(nodeId, { button: port })
+}
+
 function startRename() {
   nameEdit.value = props.panel.name
   editingName.value = true
@@ -386,6 +437,7 @@ function innerClasses(node: GraphNode): Record<string, boolean> {
   return {
     output: OUTPUT_TYPES.includes(node.type),
     chart: node.type === 'panel_chart',
+    custom: cw.isCustom(node.type),
   }
 }
 
@@ -636,6 +688,28 @@ function onWidgetHandleUp(e: PointerEvent): void {
 .widget-inner.chart {
   flex-direction: column;
   align-items: stretch;
+}
+
+/* Custom widgets fill their box; the design module owns its internal layout. */
+.widget-inner.custom {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+.widget-inner.custom :deep(> *) {
+  width: 100%;
+  height: 100%;
+}
+.custom-widget-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 0.75rem;
+  color: #888;
+  padding: 8px;
 }
 
 /* Edit mode: drags select/move wrappers, never touch real controls. */

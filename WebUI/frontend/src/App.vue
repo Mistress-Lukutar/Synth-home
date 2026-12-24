@@ -43,10 +43,12 @@ import LoginView from './components/LoginView.vue'
 import ChangePasswordView from './components/ChangePasswordView.vue'
 import { useHubStore } from './composables/useHubStore'
 import { useAuthStore } from './composables/useAuthStore'
+import { useCustomWidgets } from './composables/useCustomWidgets'
 import { useHashRoute, type RouteName } from './composables/useRoute'
 
 const store = useHubStore()
 const authStore = useAuthStore()
+const customWidgets = useCustomWidgets()
 const { route, navigate } = useHashRoute()
 
 const tabs: { name: RouteName; label: string }[] = [
@@ -64,6 +66,7 @@ onMounted(async () => {
   await authStore.restore()
   if (authStore.state.authenticated && !authStore.state.mustChangePassword) {
     store.loadPanels()
+    void customWidgets.loadWidgets()
     void store.restoreConnection()
   }
 })
@@ -76,10 +79,15 @@ watch(
   ([authed, mustChange]) => {
     if (authed && !mustChange) {
       store.loadPanels()
+      void customWidgets.loadWidgets()
       void store.restoreConnection()
     }
   },
 )
+
+// Reload the custom widget catalogue whenever the backend reports an
+// import/delete (SSE custom_widgets_changed -> widgetsTick).
+watch(() => store.state.widgetsTick, () => void customWidgets.loadWidgets())
 </script>
 
 <style>

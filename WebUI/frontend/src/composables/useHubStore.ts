@@ -52,6 +52,9 @@ interface State {
   // Bumped on every backend telemetry_recorded event; panel charts watch it
   // to refresh instead of polling the history API on a timer.
   telemetryTick: number
+  // Bumped on every backend custom_widgets_changed event; the custom widget
+  // store reloads its catalogue (import/delete) instead of polling.
+  widgetsTick: number
 }
 
 const state = reactive<State>({
@@ -68,6 +71,7 @@ const state = reactive<State>({
   refreshingDevices: false,
   pollTimer: null,
   telemetryTick: 0,
+  widgetsTick: 0,
 })
 
 /* Attribute polling: reporting pushes changes, so a slow paced poll is only
@@ -163,6 +167,8 @@ function handleSSEMessage(msg: any) {
     state.panelOutputs[panel_id][node_id] = value
   } else if (msg.type === 'telemetry_recorded') {
     state.telemetryTick++
+  } else if (msg.type === 'custom_widgets_changed') {
+    state.widgetsTick++
   }
 }
 
@@ -522,6 +528,14 @@ async function loadPanels() {
   }
 }
 
+/** Seed a panel's output values from the state API (initial paint before the
+ *  first SSE panel_output arrives). Keys are the raw "_out_<nodeId>" form. */
+function seedPanelOutputs(panelId: number, outputs: Record<string, any>) {
+  if (!outputs) return
+  if (!state.panelOutputs[panelId]) state.panelOutputs[panelId] = {}
+  Object.assign(state.panelOutputs[panelId], outputs)
+}
+
 async function reorderPanels(fromIndex: number, toIndex: number) {
   const list = [...state.panels]
   const [moved] = list.splice(fromIndex, 1)
@@ -625,6 +639,7 @@ export function useHubStore() {
     restoreConnection,
     stopSSE,
     loadPanels,
+    seedPanelOutputs,
     reorderPanels,
     pollDevices,
     addPendingCommand,

@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = []
     auto_connect_port: str | None = None
     admin_password: str | None = None
+    # Directory with installed custom widget packages (relative to the app cwd).
+    widgets_dir: str = "custom_widgets"
 
 
 @lru_cache
