@@ -54,6 +54,21 @@ async def test_apply_state_change_persists_level():
 
 
 @pytest.mark.asyncio
+async def test_apply_state_change_decodes_active_power_0x050b():
+    """0x0B04/0x050B carries AC active power in 0.1 W units -> power_w."""
+    await _seed_device()
+    manager = DeviceStateManager()
+
+    await manager.apply_state_change("00:11:22:33:44:55:66:77", 1, 0x0B04, 0x050B, 3618)
+
+    async with async_session() as session:
+        repo = DeviceRepository(session)
+        device = await repo.get_by_ieee("00:11:22:33:44:55:66:77")
+        assert device is not None
+        assert device.state == {"1": {"power_w": 361.8}}
+
+
+@pytest.mark.asyncio
 async def test_apply_state_change_caches_static_attrs_in_endpoints():
     await _seed_device()
     manager = DeviceStateManager()

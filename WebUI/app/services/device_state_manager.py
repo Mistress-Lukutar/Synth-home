@@ -591,6 +591,13 @@ class DeviceStateManager:
                 # Electrical Measurement RMS current: milliamps as reported.
                 ep_state["current_ma"] = int(value)
                 cached_updates["current_ma"] = ep_state["current_ma"]
+            elif attr_id == 0x050B:
+                # Electrical Measurement AC active power in 0.1 W units.
+                # Some plug firmware reports live power here on a regular
+                # reporting cycle instead of (or alongside) the Xiaomi
+                # heartbeat element 152, which can go silent for hours.
+                ep_state["power_w"] = round(float(value) * 0.1, 1)
+                cached_updates["power_w"] = ep_state["power_w"]
         elif cluster_id == 0xFCC0:
             # Xiaomi heartbeat fields decoded by the firmware (attribute id
             # equals the TLV element id); scalings per device class.

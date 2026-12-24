@@ -204,7 +204,10 @@ Decoded state keys (see `DeviceStateManager._apply_attr_to_state`):
 `energy_kwh`/`energy_wh` (element 149), `voltage_v` (element 150, 0.1 V
 units), `current_ma` (element 151), `power_w` (element 152). Plain cluster
 attributes (0x0200/0x0202/0x0203/0x0206/0x020B/0x0517) pass through as
-`0xFCC0` state changes for future mapping.
+`0xFCC0` state changes for future mapping. The heartbeat can go silent for
+hours; live power then arrives via Electrical Measurement `0x0B04/0x050B`
+(AC active power, 0.1 W units), decoded to `power_w` on the reporting
+endpoint (some plugs also mirror it on a dedicated Analog Input endpoint).
 
 Endpoint/cluster lists can go stale (truncated by `ZB_MAX_CLUSTERS_PER_EP`
 interviews on older firmware); `POST /api/devices/{ieee}/reinterview` drops
