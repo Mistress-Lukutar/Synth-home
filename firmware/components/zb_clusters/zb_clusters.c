@@ -809,7 +809,21 @@ esp_err_t zb_cluster_read_attrs(uint64_t ieee, uint8_t ep_id,
 esp_err_t zb_cluster_ping(uint64_t ieee, const char *corr_id)
 {
 	uint16_t ping_attr = ZB_PING_ATTR_ID;
-	return s_cluster_read_attrs(ieee, 0, ZB_PING_CLUSTER_ID, &ping_attr, 1,
+	esp_err_t err = s_cluster_read_attrs(ieee, 0, ZB_PING_CLUSTER_ID,
+					     &ping_attr, 1, corr_id, true);
+	if (err != ESP_ERR_NOT_FOUND) {
+		return err;
+	}
+	/* The stored endpoint list can lack an EP carrying the Basic cluster
+	 * (truncated or never interviewed), which used to fail the ping before
+	 * anything went on air and mark a perfectly alive device offline. Any
+	 * known EP answers a ZCL read while the device is reachable, so retry
+	 * on the first stored EP (EP1 as last resort) before giving up. */
+	const zb_device_record_t *dev = zb_device_mgr_get(ieee);
+	uint8_t ep = (dev != NULL && dev->endpoint_count > 0)
+		     ? dev->endpoints[0].ep_id
+		     : 1;
+	return s_cluster_read_attrs(ieee, ep, ZB_PING_CLUSTER_ID, &ping_attr, 1,
 				    corr_id, true);
 }
 
