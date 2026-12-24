@@ -4,6 +4,7 @@
 # Frontend
 frontend/node_modules/
 static/dist/
+frontend/dist_check*/
 
 # Python
 .venv/

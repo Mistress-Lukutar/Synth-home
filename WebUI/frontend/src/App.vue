@@ -11,32 +11,75 @@
           <p>USB Serial Zigbee Coordinator</p>
         </div>
       </div>
+      <div class="header-right">
+        <nav class="tab-nav">
+          <button
+            v-for="t in tabs"
+            :key="t.name"
+            class="tab-btn"
+            :class="{ active: route === t.name }"
+            @click="navigate(t.name)"
+          >{{ t.label }}</button>
+        </nav>
+        <div class="conn-chip" :class="{ connected: store.state.isConnected }">
+          <span class="chip-dot"></span>
+          <span>{{ connectionText }}</span>
+        </div>
+      </div>
     </header>
 
-    <ConnectionPanel />
-
-    <DashboardPage />
+    <DashboardPage v-if="route === 'dashboard'" />
+    <DevicesPage v-if="route === 'devices'" />
+    <SettingsPage v-if="route === 'settings'" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import ConnectionPanel from './components/ConnectionPanel.vue'
+import { computed, onMounted, watch } from 'vue'
 import DashboardPage from './components/DashboardPage.vue'
+import DevicesPage from './components/DevicesPage.vue'
+import SettingsPage from './components/SettingsPage.vue'
 import LoginView from './components/LoginView.vue'
 import ChangePasswordView from './components/ChangePasswordView.vue'
 import { useHubStore } from './composables/useHubStore'
 import { useAuthStore } from './composables/useAuthStore'
+import { useHashRoute, type RouteName } from './composables/useRoute'
 
 const store = useHubStore()
 const authStore = useAuthStore()
+const { route, navigate } = useHashRoute()
+
+const tabs: { name: RouteName; label: string }[] = [
+  { name: 'dashboard', label: 'Dashboard' },
+  { name: 'devices', label: 'Devices' },
+  { name: 'settings', label: 'Settings' },
+]
+
+const connectionText = computed(() => {
+  if (!store.state.isConnected) return 'Disconnected'
+  return store.state.currentPort ? `Connected · ${store.state.currentPort}` : 'Connected'
+})
 
 onMounted(async () => {
   await authStore.restore()
   if (authStore.state.authenticated && !authStore.state.mustChangePassword) {
     store.loadPanels()
+    void store.restoreConnection()
   }
 })
+
+/* Logging in (or finishing the forced password change) happens inside the
+ * same mount: load panels and restore the hub connection at that point.
+ * ConnectionPanel also restores on its own mount; both are idempotent. */
+watch(
+  () => [authStore.state.authenticated, authStore.state.mustChangePassword],
+  ([authed, mustChange]) => {
+    if (authed && !mustChange) {
+      store.loadPanels()
+      void store.restoreConnection()
+    }
+  },
+)
 </script>
 
 <style>
@@ -97,5 +140,57 @@ header p { color: #888; font-size: 0.9rem; }
 @media (max-width: 768px) {
   .container { padding: 10px 15px; }
   header { flex-direction: column; text-align: center; gap: 5px; }
+}
+</style>
+
+<style scoped>
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Tab navigation pills */
+.tab-nav { display: flex; gap: 4px; }
+.tab-btn {
+  background: none;
+  border: none;
+  font-family: inherit;
+  font-size: 0.9rem;
+  color: #888;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s;
+}
+.tab-btn:hover { color: #ccc; background: rgba(255,255,255,0.06); }
+.tab-btn.active { color: #00ff88; background: rgba(0, 255, 136, 0.1); }
+
+/* Connection status chip */
+.conn-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.75rem;
+  color: #888;
+  white-space: nowrap;
+}
+.chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #666;
+  flex-shrink: 0;
+}
+.conn-chip.connected { color: #ccc; border-color: rgba(0, 255, 136, 0.35); }
+.conn-chip.connected .chip-dot { background: #00ff88; }
+
+@media (max-width: 768px) {
+  .header-right { justify-content: center; }
 }
 </style>

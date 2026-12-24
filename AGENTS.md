@@ -253,6 +253,18 @@ is exposed to the automation/panel system as ordinary state keys:
   reads the cache, so a tick with no cached value records nothing (no fake
   points, no extra Zigbee traffic).
 
+## WebUI Shell and Dashboard Canvas
+
+The frontend is a Vue 3 SPA with hash-routed tabs: `#/dashboard` (default),
+`#/devices`, `#/settings` (connection panel, network, hub info, event log and
+password change). The dashboard is a free-form canvas: panels are absolutely
+positioned blocks on a 10 px grid; `composables/useDashboard.ts` is the single
+store for the grid model, selection, edit mode and layout persistence. Panel
+boxes persist to `Panel.layout`; widget boxes plus quarter-turn rotation
+persist to the graph node `data.layout`. The Edit/View toggle switches
+between interacting with panels and moving/resizing them; in edit mode a
+properties sidebar edits the selected panel or widget.
+
 ## WebUI State Management
 
 The WebUI uses a single authority for persisted device state.

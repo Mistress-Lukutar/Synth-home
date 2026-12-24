@@ -1,85 +1,92 @@
 <template>
-  <div class="panel-card" :class="{ disabled: !panel.is_enabled, collapsed: isCollapsed }">
+  <div class="panel-card" :class="{ disabled: !panel.is_enabled, editing: editMode }">
     <div class="panel-card-header">
-      <div class="panel-header-left">
-        <span
-          v-if="hasControls"
-          class="collapse-toggle"
-          @click.stop="toggleCollapse"
-        >
-          {{ isCollapsed ? '▶' : '▼' }}
-        </span>
-        <span v-else class="collapse-toggle-placeholder"></span>
-        <input
-          v-if="editingName"
-          v-model="nameEdit"
-          class="panel-name-input"
-          @blur="finishRename"
-          @keyup.enter="finishRename"
-          ref="nameInput"
-        />
-        <h3 v-else class="panel-name" @click="startRename">{{ panel.name }}</h3>
-      </div>
-      <div class="panel-actions">
-        <button class="btn-icon" title="Toggle enabled" @click="toggleEnabled">
-          {{ panel.is_enabled ? '●' : '○' }}
-        </button>
-        <button class="btn-icon" title="Edit graph" @click="$emit('edit', panel.id)">✎</button>
-        <button class="btn-icon" title="Delete" @click="$emit('delete', panel.id)">×</button>
-      </div>
+      <template v-if="editMode">
+        <!-- Edit mode: the properties sidebar owns everything; name is read-only. -->
+        <h3 class="panel-name static">{{ panel.name }}</h3>
+      </template>
+      <template v-else>
+        <div class="panel-header-left">
+          <input
+            v-if="editingName"
+            v-model="nameEdit"
+            ref="nameInput"
+            class="panel-name-input"
+            @blur="finishRename"
+            @keyup.enter="finishRename"
+          />
+          <h3 v-else class="panel-name editable" @click="startRename">{{ panel.name }}</h3>
+        </div>
+        <div class="panel-actions">
+          <button class="btn-icon" title="Toggle enabled" @click="toggleEnabled">
+            {{ panel.is_enabled ? '●' : '○' }}
+          </button>
+          <button class="btn-icon" title="Edit graph" @click="$emit('edit', panel.id)">✎</button>
+          <button class="btn-icon" title="Delete" @click="$emit('delete', panel.id)">×</button>
+        </div>
+      </template>
     </div>
-    <div v-if="!isCollapsed" class="panel-body">
+    <div class="panel-body">
       <div v-if="loading" class="panel-loading">Loading…</div>
-      <div v-else class="panel-controls">
-        <template v-for="node in uiInputNodes" :key="node.id">
-          <div class="control-row" v-if="node.type === 'panel_switch_input'">
-            <span class="control-label">{{ node.data.label || 'Switch' }}</span>
-            <label class="switch">
+      <div v-else-if="uiNodes.length === 0" class="panel-placeholder">
+        <span class="placeholder-icon">◈</span>
+        <span class="placeholder-text">No UI nodes in graph</span>
+      </div>
+      <template v-else>
+        <div
+          v-for="node in uiNodes"
+          :key="node.id"
+          class="widget"
+          :class="{ selected: editMode && selectedNodeId === node.id }"
+          :style="widgetStyle(node)"
+          @pointerdown="onWidgetPointerDown($event, node.id)"
+        >
+          <div class="widget-inner" :class="innerClasses(node)">
+            <template v-if="node.type === 'panel_switch_input'">
+              <span class="control-label">{{ node.data.label || 'Switch' }}</span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  :checked="inputValues[node.id] || false"
+                  @change="e => onInputChange(node.id, (e.target as HTMLInputElement).checked)"
+                />
+                <span class="slider"></span>
+              </label>
+            </template>
+            <template v-else-if="node.type === 'panel_int_input'">
+              <span class="control-label">{{ node.data.label || 'Value' }}</span>
               <input
-                type="checkbox"
-                :checked="inputValues[node.id] || false"
-                @change="e => onInputChange(node.id, (e.target as HTMLInputElement).checked)"
+                type="range"
+                class="control-slider"
+                :min="node.data.min ?? 0"
+                :max="node.data.max ?? 255"
+                :value="inputValues[node.id] ?? 0"
+                @input="e => onInputChange(node.id, parseInt((e.target as HTMLInputElement).value))"
               />
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="control-row" v-else-if="node.type === 'panel_int_input'">
-            <span class="control-label">{{ node.data.label || 'Value' }}</span>
-            <input
-              type="range"
-              class="control-slider"
-              :min="node.data.min ?? 0"
-              :max="node.data.max ?? 255"
-              :value="inputValues[node.id] ?? 0"
-              @input="e => onInputChange(node.id, parseInt((e.target as HTMLInputElement).value))"
-            />
-            <span class="control-value">{{ inputValues[node.id] ?? 0 }}</span>
-          </div>
-          <div class="control-row" v-else-if="node.type === 'panel_button_input'">
-            <button
-              class="btn btn-small"
-              :style="getButtonStyle(node)"
-              @click="onInputChange(node.id, true)"
-            >
-              {{ node.data.label || 'Button' }}
-            </button>
-          </div>
-        </template>
-        <template v-for="node in uiOutputNodes" :key="node.id">
-          <div class="control-row output" v-if="node.type === 'panel_int_output'">
-            <span class="control-label">{{ node.data.label || 'Value' }}</span>
-            <span class="output-value">{{ outputValues[node.id] ?? '-' }}</span>
-          </div>
-          <div class="control-row output" v-else-if="node.type === 'panel_text_output'">
-            <span class="control-label">{{ node.data.label || 'Status' }}</span>
-            <span class="output-value">{{ outputValues[node.id] ?? '-' }}</span>
-          </div>
-          <div class="control-row output" v-else-if="node.type === 'panel_float_output'">
-            <span class="control-label">{{ node.data.label || 'Value' }}</span>
-            <span class="output-value">{{ formatFloat(outputValues[node.id], node.data.decimals) }}{{ node.data.unit ? ' ' + node.data.unit : '' }}</span>
-          </div>
-          <div class="control-row chart-row" v-else-if="node.type === 'panel_chart'">
-            <div class="chart-box">
+              <span class="control-value">{{ inputValues[node.id] ?? 0 }}</span>
+            </template>
+            <template v-else-if="node.type === 'panel_button_input'">
+              <button
+                class="btn btn-small widget-button"
+                :style="getButtonStyle(node)"
+                @click="onInputChange(node.id, true)"
+              >
+                {{ node.data.label || 'Button' }}
+              </button>
+            </template>
+            <template v-else-if="node.type === 'panel_int_output'">
+              <span class="control-label">{{ node.data.label || 'Value' }}</span>
+              <span class="output-value">{{ outputValues[node.id] ?? '-' }}</span>
+            </template>
+            <template v-else-if="node.type === 'panel_text_output'">
+              <span class="control-label">{{ node.data.label || 'Status' }}</span>
+              <span class="output-value">{{ outputValues[node.id] ?? '-' }}</span>
+            </template>
+            <template v-else-if="node.type === 'panel_float_output'">
+              <span class="control-label">{{ node.data.label || 'Value' }}</span>
+              <span class="output-value">{{ formatFloat(outputValues[node.id], node.data.decimals) }}{{ node.data.unit ? ' ' + node.data.unit : '' }}</span>
+            </template>
+            <template v-else-if="node.type === 'panel_chart'">
               <div class="chart-head">
                 <span class="control-label">{{ node.data.label || 'Chart' }}</span>
                 <span class="output-value">{{ chartCurrent(node.id) }}{{ node.data.unit ? ' ' + node.data.unit : '' }}</span>
@@ -93,20 +100,29 @@
                   vector-effect="non-scaling-stroke"
                 />
               </svg>
-            </div>
+            </template>
           </div>
-        </template>
-        <div v-if="uiInputNodes.length === 0 && uiOutputNodes.length === 0" class="panel-placeholder">
-          <span class="placeholder-icon">◈</span>
-          <span class="placeholder-text">No UI nodes in graph</span>
+          <template v-if="editMode && selectedNodeId === node.id">
+            <div
+              v-for="h in WIDGET_HANDLES"
+              :key="h"
+              class="widget-handle"
+              :class="'h-' + h"
+              @pointerdown="onWidgetHandleDown($event, node.id, h)"
+              @pointermove="onWidgetHandleMove"
+              @pointerup="onWidgetHandleUp"
+            />
+          </template>
         </div>
-      </div>
+      </template>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch, computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { GRID_PX, WIDGET_MIN_W, WIDGET_MIN_H, useDashboard } from '../composables/useDashboard'
+import type { WidgetLayout } from '../composables/useDashboard'
 import type { Panel } from '../composables/useHubStore'
 import { useHubStore } from '../composables/useHubStore'
 import * as api from '../api'
@@ -117,23 +133,48 @@ interface GraphNode {
   data: Record<string, any>
 }
 
+type WidgetHandle = 'nw' | 'ne' | 'sw' | 'se'
+
+const INPUT_TYPES = ['panel_switch_input', 'panel_int_input', 'panel_button_input']
+const OUTPUT_TYPES = ['panel_int_output', 'panel_text_output', 'panel_float_output', 'panel_chart']
+
+/** Default widget sizes in grid units for nodes without a persisted layout. */
+const DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
+  panel_switch_input: { w: 16, h: 4 },
+  panel_int_input: { w: 28, h: 4 },
+  panel_button_input: { w: 16, h: 5 },
+  panel_int_output: { w: 22, h: 4 },
+  panel_text_output: { w: 22, h: 4 },
+  panel_float_output: { w: 22, h: 4 },
+  panel_chart: { w: 36, h: 18 },
+}
+
+const WIDGET_HANDLES: WidgetHandle[] = ['nw', 'ne', 'sw', 'se']
+
 const props = defineProps<{
   panel: Panel
+  editMode: boolean
+  selectedNodeId: string | null
 }>()
 
 const emit = defineEmits<{
   (e: 'edit', id: number): void
   (e: 'delete', id: number): void
   (e: 'update', id: number, data: Partial<Panel>): void
+  (e: 'select-widget', nodeId: string | null): void
+  (e: 'widget-layout', nodeId: string, layout: WidgetLayout): void
 }>()
 
 const store = useHubStore()
+const dash = useDashboard()
 const editingName = ref(false)
 const nameEdit = ref('')
 const nameInput = ref<HTMLInputElement | null>(null)
 const loading = ref(true)
 const graphNodes = ref<GraphNode[]>([])
 const inputValues = ref<Record<string, any>>({})
+/** Body-local widget boxes, grid units + quarter-turn rotation. */
+const layouts = ref<Record<string, WidgetLayout>>({})
 
 const outputValues = computed(() => {
   const outs: Record<string, any> = {}
@@ -148,20 +189,39 @@ const outputValues = computed(() => {
   return outs
 })
 
-const uiInputNodes = computed(() =>
-  graphNodes.value.filter(n => ['panel_switch_input', 'panel_int_input', 'panel_button_input'].includes(n.type))
-)
-const uiOutputNodes = computed(() =>
-  graphNodes.value.filter(n =>
-    ['panel_int_output', 'panel_text_output', 'panel_float_output', 'panel_chart'].includes(n.type))
-)
+/** Render order: inputs first, then outputs (graph order within each group). */
+const uiNodes = computed(() => [
+  ...graphNodes.value.filter((n) => INPUT_TYPES.includes(n.type)),
+  ...graphNodes.value.filter((n) => OUTPUT_TYPES.includes(n.type)),
+])
 
-const hasControls = computed(() => uiInputNodes.value.length > 0 || uiOutputNodes.value.length > 0)
+function isValidLayout(v: unknown): v is WidgetLayout {
+  if (typeof v !== 'object' || v === null) return false
+  const l = v as Record<string, unknown>
+  const boxOk = ['x', 'y', 'w', 'h'].every((k) => Number.isInteger(l[k]) && (l[k] as number) >= 0)
+  return boxOk && [0, 90, 180, 270].includes(l.rot as number)
+}
 
-const isCollapsed = computed(() => {
-  if (!hasControls.value) return true
-  return props.panel.collapsed
-})
+/**
+ * Persisted layouts are used as-is; missing/invalid ones fall back to a
+ * local-only stacked default (x=2, running cursor, h+2 gap). Defaults are
+ * never persisted from here.
+ */
+function buildLayouts(): void {
+  const out: Record<string, WidgetLayout> = {}
+  let cursor = 2
+  for (const node of uiNodes.value) {
+    const raw = node.data?.layout
+    if (isValidLayout(raw)) {
+      out[node.id] = { x: raw.x, y: raw.y, w: raw.w, h: raw.h, rot: raw.rot }
+    } else {
+      const d = DEFAULT_SIZE[node.type] ?? { w: 22, h: 4 }
+      out[node.id] = { x: 2, y: cursor, w: d.w, h: d.h, rot: 0 }
+      cursor += d.h + 2
+    }
+  }
+  layouts.value = out
+}
 
 onMounted(async () => {
   try {
@@ -174,8 +234,25 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+  buildLayouts()
   void loadCharts()
 })
+
+// Graph edits from the properties sidebar (or the node editor) persist to the
+// server; reload nodes + layouts when graphTick bumps so the canvas reflects
+// them without a page refresh. Reloads never emit, so no feedback loop.
+watch(() => dash.state.graphTick, () => void reloadGraph())
+
+async function reloadGraph(): Promise<void> {
+  try {
+    const graph = await api.getGraph(props.panel.id)
+    graphNodes.value = graph.nodes || []
+    buildLayouts()
+    void loadCharts()
+  } catch (e: any) {
+    console.error('Failed to reload panel graph:', e)
+  }
+}
 
 // Chart widgets pull their time series from the history REST API on mount and
 // refresh when the backend records a new point (telemetry_recorded SSE event).
@@ -264,11 +341,6 @@ function toggleEnabled() {
   emit('update', props.panel.id, { is_enabled: !props.panel.is_enabled })
 }
 
-function toggleCollapse() {
-  if (!hasControls.value) return
-  emit('update', props.panel.id, { collapsed: !props.panel.collapsed })
-}
-
 function getButtonStyle(node: GraphNode) {
   const color = node.data?.color || 'primary'
   const map: Record<string, string> = {
@@ -295,23 +367,139 @@ function getButtonStyle(node: GraphNode) {
     width: '100%',
   }
 }
+
+/* ---- widget rendering / edit-mode interaction ---- */
+
+function widgetStyle(node: GraphNode): Record<string, string> {
+  const l = layouts.value[node.id]
+  if (!l) return { display: 'none' }
+  return {
+    left: l.x * GRID_PX + 'px',
+    top: l.y * GRID_PX + 'px',
+    width: l.w * GRID_PX + 'px',
+    height: l.h * GRID_PX + 'px',
+    transform: 'rotate(' + l.rot + 'deg)',
+  }
+}
+
+function innerClasses(node: GraphNode): Record<string, boolean> {
+  return {
+    output: OUTPUT_TYPES.includes(node.type),
+    chart: node.type === 'panel_chart',
+  }
+}
+
+function onWidgetPointerDown(e: PointerEvent, nodeId: string): void {
+  if (!props.editMode || e.button !== 0) return
+  // Never reach the canvas slot gesture: a widget press selects the widget.
+  e.stopPropagation()
+  e.preventDefault()
+  emit('select-widget', nodeId)
+}
+
+interface WidgetResizeGesture {
+  nodeId: string
+  handle: WidgetHandle
+  /** Layout captured at pointerdown. */
+  start: WidgetLayout
+  startX: number
+  startY: number
+  el: HTMLElement
+}
+
+let widgetResize: WidgetResizeGesture | null = null
+
+function onWidgetHandleDown(e: PointerEvent, nodeId: string, handle: WidgetHandle): void {
+  if (e.button !== 0) return
+  const start = layouts.value[nodeId]
+  if (!start) return
+  e.stopPropagation()
+  e.preventDefault()
+  const el = e.currentTarget as HTMLElement
+  try {
+    el.setPointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers cannot be captured
+  }
+  widgetResize = { nodeId, handle, start: { ...start }, startX: e.clientX, startY: e.clientY, el }
+}
+
+function onWidgetHandleMove(e: PointerEvent): void {
+  const g = widgetResize
+  if (!g) return
+  const dxU = Math.round((e.clientX - g.startX) / GRID_PX)
+  const dyU = Math.round((e.clientY - g.startY) / GRID_PX)
+  // Rotate the screen delta into the widget's local frame (by -rot).
+  let ldx = dxU
+  let ldy = dyU
+  if (g.start.rot === 90) {
+    ldx = dyU
+    ldy = -dxU
+  } else if (g.start.rot === 180) {
+    ldx = -dxU
+    ldy = -dyU
+  } else if (g.start.rot === 270) {
+    ldx = -dyU
+    ldy = dxU
+  }
+  const next: WidgetLayout = { ...g.start }
+  if (g.handle === 'se') {
+    next.w += ldx
+    next.h += ldy
+  } else if (g.handle === 'sw') {
+    next.x += ldx
+    next.w -= ldx
+  } else if (g.handle === 'ne') {
+    next.w += ldx
+    next.y += ldy
+    next.h -= ldy
+  } else {
+    next.x += ldx
+    next.y += ldy
+    next.w -= ldx
+    next.h -= ldy
+  }
+  // Live preview in the local layouts ref; persisted on pointerup.
+  layouts.value[g.nodeId] = {
+    x: Math.max(0, Math.round(next.x)),
+    y: Math.max(0, Math.round(next.y)),
+    w: Math.max(WIDGET_MIN_W, Math.round(next.w)),
+    h: Math.max(WIDGET_MIN_H, Math.round(next.h)),
+    rot: g.start.rot,
+  }
+}
+
+function onWidgetHandleUp(e: PointerEvent): void {
+  const g = widgetResize
+  if (!g) return
+  widgetResize = null
+  try {
+    g.el.releasePointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers may not have a capture to release
+  }
+  const next = layouts.value[g.nodeId]
+  if (!next) return
+  const s = g.start
+  if (next.x === s.x && next.y === s.y && next.w === s.w && next.h === s.h && next.rot === s.rot) {
+    return
+  }
+  emit('widget-layout', g.nodeId, { ...next })
+}
 </script>
 
 <style scoped>
 .panel-card {
-  background: rgba(255,255,255,0.05);
-  border-radius: 12px;
-  padding: 16px;
-  backdrop-filter: blur(10px);
-  transition: opacity 0.3s, min-height 0.2s;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-height: 120px;
-}
-.panel-card.collapsed {
-  min-height: 0;
-  gap: 0;
+  gap: 8px;
+  background: rgba(255,255,255,0.05);
+  border-radius: 12px;
+  padding: 12px;
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+  transition: opacity 0.3s;
 }
 .panel-card.disabled {
   opacity: 0.5;
@@ -322,30 +510,14 @@ function getButtonStyle(node: GraphNode) {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .panel-header-left {
   display: flex;
   align-items: center;
-  gap: 6px;
   flex: 1;
   min-width: 0;
-}
-
-.collapse-toggle {
-  color: #888;
-  cursor: pointer;
-  font-size: 0.75rem;
-  width: 16px;
-  text-align: center;
-  user-select: none;
-  transition: color 0.2s;
-}
-.collapse-toggle:hover {
-  color: #fff;
-}
-.collapse-toggle-placeholder {
-  width: 16px;
 }
 
 .panel-name {
@@ -353,13 +525,15 @@ function getButtonStyle(node: GraphNode) {
   font-weight: 600;
   color: #fff;
   margin: 0;
-  cursor: pointer;
   flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.panel-name:hover {
+.panel-name.editable {
+  cursor: pointer;
+}
+.panel-name.editable:hover {
   color: #00ff88;
 }
 
@@ -399,6 +573,13 @@ function getButtonStyle(node: GraphNode) {
   color: #fff;
 }
 
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
 .panel-loading {
   text-align: center;
   color: #666;
@@ -406,57 +587,111 @@ function getButtonStyle(node: GraphNode) {
   padding: 20px;
 }
 
-.panel-body {
+.panel-placeholder {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #666;
+}
+.placeholder-icon {
+  font-size: 1.5rem;
+  opacity: 0.5;
+}
+.placeholder-text {
+  font-size: 0.8rem;
 }
 
-.panel-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+/* Widget wrappers: absolutely positioned body-local grid boxes. */
+.widget {
+  position: absolute;
+  transform-origin: center;
+}
+.panel-card.editing .widget {
+  cursor: pointer;
+}
+.widget.selected {
+  outline: 2px solid #00ff88;
+  outline-offset: -2px;
+  /* The rotate() transform creates a stacking context per wrapper; raise the
+   * selected one so its resize handles stay above overlapping widgets. */
+  z-index: 10;
 }
 
-.control-row {
+/* Content clipping lives on the inner box so corner handles stay visible. */
+.widget-inner {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  overflow: hidden;
 }
-.control-row.output {
+.widget-inner.output {
   justify-content: space-between;
 }
+.widget-inner.chart {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* Edit mode: drags select/move wrappers, never touch real controls. */
+.panel-card.editing .widget-inner {
+  pointer-events: none;
+}
+
+.widget-handle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: #00ff88;
+  border-radius: 2px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  z-index: 5;
+}
+.widget-handle.h-nw { left: 0; top: 0; cursor: nwse-resize; }
+.widget-handle.h-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.widget-handle.h-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.widget-handle.h-se { left: 100%; top: 100%; cursor: nwse-resize; }
 
 .control-label {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: #aaa;
-  min-width: 60px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .control-value {
   font-size: 0.85rem;
   color: #fff;
-  min-width: 30px;
-  text-align: right;
+  flex-shrink: 0;
 }
 
 .output-value {
   font-size: 0.9rem;
   color: #00ff88;
   font-weight: 600;
+  flex-shrink: 0;
 }
 
 /* Chart widget */
-.chart-row { display: block; }
-.chart-box { width: 100%; }
 .chart-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  gap: 8px;
   margin-bottom: 4px;
+  flex-shrink: 0;
 }
 .chart-svg {
+  flex: 1;
   width: 100%;
-  height: 48px;
+  min-height: 0;
   display: block;
   background: rgba(255, 255, 255, 0.03);
   border-radius: 4px;
@@ -468,6 +703,7 @@ function getButtonStyle(node: GraphNode) {
   display: inline-block;
   width: 40px;
   height: 22px;
+  flex-shrink: 0;
 }
 .switch input {
   opacity: 0;
@@ -502,6 +738,7 @@ input:checked + .slider:before {
 
 .control-slider {
   flex: 1;
+  min-width: 0;
   -webkit-appearance: none;
   height: 6px;
   border-radius: 3px;
@@ -533,20 +770,9 @@ input:checked + .slider:before {
   padding: 5px 10px;
   font-size: 11px;
 }
-
-.panel-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  color: #666;
-  padding: 20px;
-}
-.placeholder-icon {
-  font-size: 1.5rem;
-  opacity: 0.5;
-}
-.placeholder-text {
-  font-size: 0.8rem;
+.widget-button {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
 }
 </style>

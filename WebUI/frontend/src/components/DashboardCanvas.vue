@@ -1,0 +1,330 @@
+<template>
+  <div
+    ref="rootEl"
+    class="canvas"
+    :class="{ editing: dash.state.editMode }"
+    :style="{ height: dash.canvasHeightPx + 'px' }"
+    @pointerdown="onCanvasPointerDown"
+  >
+    <div
+      v-for="(p, i) in dash.sortedPanels"
+      :key="p.id"
+      class="panel-slot"
+      :class="{
+        selected: isSelected(p.id),
+        related: isRelated(p.id),
+        disabled: !p.is_enabled,
+        interactive: dash.state.editMode,
+      }"
+      :style="slotStyle(p)"
+      @pointerdown="onSlotPointerDown($event, p)"
+      @pointermove="onSlotPointerMove"
+      @pointerup="onSlotPointerUp"
+    >
+      <PanelCard
+        class="slot-card"
+        :panel="p"
+        :edit-mode="dash.state.editMode"
+        :selected-node-id="selectedNodeIdFor(p.id)"
+        @edit="dash.requestEditGraph(p.id)"
+        @delete="onDeletePanel(p.id)"
+        @update="(id, data) => onUpdatePanel(id, data)"
+        @select-widget="(nid) => onSelectWidget(p.id, nid)"
+        @widget-layout="(nid, layout) => onWidgetLayout(p.id, nid, layout)"
+      />
+      <template v-if="dash.state.editMode && isSelected(p.id)">
+        <div
+          v-for="h in HANDLE_IDS"
+          :key="h"
+          class="resize-handle"
+          :style="handleStyle(h)"
+          @pointerdown="onHandlePointerDown($event, p, h)"
+          @pointermove="onHandlePointerMove"
+          @pointerup="onHandlePointerUp"
+        />
+      </template>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useDashboard, GRID_PX } from '../composables/useDashboard'
+import type { Box, WidgetLayout } from '../composables/useDashboard'
+import { useHubStore } from '../composables/useHubStore'
+import type { Panel } from '../composables/useHubStore'
+import PanelCard from './PanelCard.vue'
+import { resizeByHandle } from './dashboard/geometry'
+import type { HandleId } from './dashboard/geometry'
+
+const dash = useDashboard()
+const store = useHubStore()
+
+const HANDLE_IDS: HandleId[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']
+
+const rootEl = ref<HTMLDivElement | null>(null)
+let resizeObserver: ResizeObserver | null = null
+
+onMounted(() => {
+  if (!rootEl.value) return
+  resizeObserver = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      dash.setCanvasWidth(entry.contentRect.width)
+    }
+  })
+  resizeObserver.observe(rootEl.value)
+})
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+})
+
+/* ---- selection helpers ---- */
+
+function isSelected(panelId: number): boolean {
+  const s = dash.state.selection
+  return s !== null && s.kind === 'panel' && s.panelId === panelId
+}
+
+function isRelated(panelId: number): boolean {
+  const s = dash.state.selection
+  return s !== null && s.kind === 'widget' && s.panelId === panelId
+}
+
+function selectedNodeIdFor(panelId: number): string | null {
+  const s = dash.state.selection
+  return s !== null && s.kind === 'widget' && s.panelId === panelId ? s.nodeId : null
+}
+
+/* ---- geometry / styling ---- */
+
+function slotStyle(p: Panel): Record<string, string> {
+  const b = dash.boxOf(p)
+  return {
+    left: b.x * GRID_PX + 'px',
+    top: b.y * GRID_PX + 'px',
+    width: b.w * GRID_PX + 'px',
+    height: b.h * GRID_PX + 'px',
+  }
+}
+
+interface HandlePlacement {
+  left: string
+  top: string
+  cursor: string
+}
+
+const HANDLE_PLACEMENT: Record<HandleId, HandlePlacement> = {
+  n: { left: '50%', top: '0', cursor: 'ns-resize' },
+  s: { left: '50%', top: '100%', cursor: 'ns-resize' },
+  e: { left: '100%', top: '50%', cursor: 'ew-resize' },
+  w: { left: '0', top: '50%', cursor: 'ew-resize' },
+  ne: { left: '100%', top: '0', cursor: 'nesw-resize' },
+  nw: { left: '0', top: '0', cursor: 'nwse-resize' },
+  se: { left: '100%', top: '100%', cursor: 'nwse-resize' },
+  sw: { left: '0', top: '100%', cursor: 'nesw-resize' },
+}
+
+function handleStyle(h: HandleId): Record<string, string> {
+  const pl = HANDLE_PLACEMENT[h]
+  return { left: pl.left, top: pl.top, cursor: pl.cursor }
+}
+
+/* ---- PanelCard events ---- */
+
+function onSelectWidget(panelId: number, nodeId: string | null): void {
+  if (nodeId) dash.select({ kind: 'widget', panelId, nodeId })
+  else dash.clearSelection()
+}
+
+async function onDeletePanel(panelId: number): Promise<void> {
+  if (!confirm('Delete this panel?')) return
+  try {
+    await dash.deletePanel(panelId)
+  } catch (e: any) {
+    store.logEvent('Delete panel error: ' + e.message)
+  }
+}
+
+async function onUpdatePanel(panelId: number, data: Partial<Panel>): Promise<void> {
+  try {
+    await dash.patchPanel(panelId, data)
+  } catch (e: any) {
+    store.logEvent('Update panel error: ' + e.message)
+  }
+}
+
+async function onWidgetLayout(
+  panelId: number,
+  nodeId: string,
+  layout: WidgetLayout,
+): Promise<void> {
+  try {
+    await dash.setWidgetLayout(panelId, nodeId, layout)
+  } catch (e: any) {
+    store.logEvent('Widget layout error: ' + e.message)
+  }
+}
+
+/* ---- pointer gestures (edit mode only) ---- */
+
+interface Gesture {
+  panel: Panel
+  /** Box captured at pointerdown (grid units). */
+  start: Box
+  startX: number
+  startY: number
+  /** Element that received pointerdown (pointer capture target). */
+  el: HTMLElement
+}
+
+let moveGesture: Gesture | null = null
+let resizeGesture: (Gesture & { handle: HandleId }) | null = null
+
+function onCanvasPointerDown(e: PointerEvent): void {
+  if (!dash.state.editMode) return
+  // Only fires for presses on the canvas background: slots and handles
+  // stop propagation of their own pointerdowns.
+  dash.clearSelection()
+}
+
+function gridDelta(e: PointerEvent, g: Gesture): { dxU: number; dyU: number } {
+  return {
+    dxU: Math.round((e.clientX - g.startX) / GRID_PX),
+    dyU: Math.round((e.clientY - g.startY) / GRID_PX),
+  }
+}
+
+function onSlotPointerDown(e: PointerEvent, p: Panel): void {
+  if (!dash.state.editMode || e.button !== 0) return
+  e.stopPropagation()
+  e.preventDefault()
+  dash.select({ kind: 'panel', panelId: p.id })
+  const el = e.currentTarget as HTMLElement
+  try {
+    el.setPointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers cannot be captured
+  }
+  moveGesture = { panel: p, start: dash.boxOf(p), startX: e.clientX, startY: e.clientY, el }
+}
+
+function onSlotPointerMove(e: PointerEvent): void {
+  const g = moveGesture
+  if (!g) return
+  const { dxU, dyU } = gridDelta(e, g)
+  dash.previewPanelLayout(g.panel.id, {
+    x: g.start.x + dxU,
+    y: g.start.y + dyU,
+    w: g.start.w,
+    h: g.start.h,
+  })
+}
+
+async function onSlotPointerUp(e: PointerEvent): Promise<void> {
+  const g = moveGesture
+  if (!g) return
+  moveGesture = null
+  try {
+    g.el.releasePointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers may not have a capture to release
+  }
+  try {
+    // boxOf reflects the last preview (clamped override) if one happened.
+    await dash.commitPanelLayout(g.panel.id, dash.boxOf(g.panel))
+  } catch (err: any) {
+    store.logEvent('Move panel error: ' + err.message)
+    await store.loadPanels()
+  }
+}
+
+function onHandlePointerDown(e: PointerEvent, p: Panel, handle: HandleId): void {
+  if (!dash.state.editMode || e.button !== 0) return
+  e.stopPropagation()
+  e.preventDefault()
+  const el = e.currentTarget as HTMLElement
+  try {
+    el.setPointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers cannot be captured
+  }
+  resizeGesture = { panel: p, handle, start: dash.boxOf(p), startX: e.clientX, startY: e.clientY, el }
+}
+
+function onHandlePointerMove(e: PointerEvent): void {
+  const g = resizeGesture
+  if (!g) return
+  const { dxU, dyU } = gridDelta(e, g)
+  dash.previewPanelLayout(g.panel.id, resizeByHandle(g.start, g.handle, dxU, dyU))
+}
+
+async function onHandlePointerUp(e: PointerEvent): Promise<void> {
+  const g = resizeGesture
+  if (!g) return
+  resizeGesture = null
+  try {
+    g.el.releasePointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers may not have a capture to release
+  }
+  try {
+    await dash.commitPanelLayout(g.panel.id, dash.boxOf(g.panel))
+  } catch (err: any) {
+    store.logEvent('Resize panel error: ' + err.message)
+    await store.loadPanels()
+  }
+}
+</script>
+
+<style scoped>
+.canvas {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+
+/* Edit-mode grid: minor lines every 10px, major every 100px. */
+.canvas.editing {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 10px 10px, 10px 10px, 100px 100px, 100px 100px;
+}
+
+.panel-slot {
+  position: absolute;
+}
+.panel-slot.interactive {
+  cursor: move;
+  user-select: none;
+}
+.panel-slot.selected {
+  outline: 2px solid #00ff88;
+}
+.panel-slot.related {
+  outline: 1px solid rgba(0, 255, 136, 0.4);
+}
+.panel-slot.disabled {
+  opacity: 0.5;
+}
+
+/* PanelCard fills its slot (class falls through to the child root). */
+.panel-slot > .slot-card {
+  width: 100%;
+  height: 100%;
+}
+
+.resize-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  background: #00ff88;
+  border-radius: 2px;
+  z-index: 20;
+}
+</style>
