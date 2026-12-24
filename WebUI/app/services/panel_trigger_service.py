@@ -218,6 +218,17 @@ class PanelTriggerService:
                     "sun": "sun",
                 }
                 parts = [p.strip().lower() for p in str(days_str).split(",") if p.strip()]
+                invalid = [p for p in parts if p not in mapping]
+                if invalid:
+                    # Unknown day tokens are dropped; if that empties the list
+                    # the job would fire every day, so make it visible.
+                    logger.warning(
+                        "schedule_trigger_invalid_days",
+                        panel_id=panel_id,
+                        node_id=node.id,
+                        days=days_str,
+                        invalid=invalid,
+                    )
                 valid = [mapping.get(p, p) for p in parts if mapping.get(p, p) in mapping.values()]
                 day_of_week = ",".join(valid) if valid else "*"
 

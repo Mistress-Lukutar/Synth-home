@@ -1,7 +1,7 @@
 """Tests for trigger nodes, flow-control nodes, and PanelTriggerService."""
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -590,6 +590,36 @@ class TestPanelTriggerServiceInvalidTime:
             minute_field = next(f for f in job.trigger.fields if f.name == "minute")
             assert str(hour_field) == "18"
             assert str(minute_field) == "0"
+        finally:
+            scheduler.shutdown()
+
+    async def test_unknown_days_are_dropped_with_warning(self):
+        """Unknown day tokens are dropped; a warning is logged and valid
+        days still map (no silent every-day fallback when days exist)."""
+        scheduler = AsyncIOScheduler()
+        scheduler.start()
+        try:
+            graph_executor = MagicMock(spec=GraphExecutor)
+            graph_executor.run = AsyncMock()
+            event_bus = EventBus()
+
+            svc = PanelTriggerService(scheduler, graph_executor, event_bus)
+
+            node = GraphNode(
+                id="t1",
+                graph_id=1,
+                type="trigger_schedule",
+                data={"time": "06:00", "days": "mon,fro"},
+            )
+            with patch("app.services.panel_trigger_service.logger") as mock_logger:
+                job_id = svc._register_schedule_trigger(42, node)
+            assert job_id is not None
+            job = scheduler.get_job(job_id)
+            assert job is not None
+            dow_field = next(f for f in job.trigger.fields if f.name == "day_of_week")
+            assert str(dow_field) == "mon"
+            assert mock_logger.warning.called
+            assert mock_logger.warning.call_args[0][0] == "schedule_trigger_invalid_days"
         finally:
             scheduler.shutdown()
 
