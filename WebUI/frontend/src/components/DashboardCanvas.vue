@@ -66,6 +66,7 @@ const rootEl = ref<HTMLDivElement | null>(null)
 let resizeObserver: ResizeObserver | null = null
 
 onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeyDown)
   if (!rootEl.value) return
   resizeObserver = new ResizeObserver((entries) => {
     for (const entry of entries) {
@@ -76,6 +77,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeyDown)
   resizeObserver?.disconnect()
   resizeObserver = null
 })
@@ -189,6 +191,26 @@ function onCanvasPointerDown(e: PointerEvent): void {
   dash.clearSelection()
 }
 
+/* ---- undo/redo shortcuts ---- */
+
+function isTypingTarget(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+}
+
+function onGlobalKeyDown(e: KeyboardEvent): void {
+  if (isTypingTarget(e.target)) return
+  if (!(e.ctrlKey || e.metaKey)) return
+  const k = e.key.toLowerCase()
+  if (k === 'z' && !e.shiftKey) {
+    e.preventDefault()
+    void dash.undo()
+  } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+    e.preventDefault()
+    void dash.redo()
+  }
+}
+
 function gridDelta(e: PointerEvent, g: Gesture): { dxU: number; dyU: number } {
   return {
     dxU: Math.round((e.clientX - g.startX) / GRID_PX),
@@ -232,8 +254,9 @@ async function onSlotPointerUp(e: PointerEvent): Promise<void> {
     // synthetic pointers may not have a capture to release
   }
   try {
-    // boxOf reflects the last preview (clamped override) if one happened.
-    await dash.commitPanelLayout(g.panel.id, dash.boxOf(g.panel))
+    // boxOf reflects the last preview (clamped override) if one happened;
+    // g.start is the pre-gesture box recorded for undo.
+    await dash.commitPanelLayout(g.panel.id, dash.boxOf(g.panel), { before: g.start })
   } catch (err: any) {
     store.logEvent('Move panel error: ' + err.message)
     await store.loadPanels()

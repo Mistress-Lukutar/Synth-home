@@ -160,11 +160,51 @@ async function patchGraphNode(
   state.graphTick += 1
 }
 
+/* ---- undo/redo history (layout gestures) ---- */
+
+/** One recorded layout change: widget box or panel box, before vs after. */
+type LayoutCommand =
+  | {
+      kind: 'widget'
+      panelId: number
+      nodeId: string
+      before: WidgetLayout | null
+      after: WidgetLayout | null
+    }
+  | { kind: 'panel'; panelId: number; before: Box; after: Box }
+
+interface LayoutCommandOptions {
+  /** False while replaying undo/redo so the replay is not recorded again. */
+  record?: boolean
+  /** Pre-gesture value; captured from storage when omitted. */
+  before?: Box | WidgetLayout | null
+}
+
+const past: LayoutCommand[] = []
+const future: LayoutCommand[] = []
+const HISTORY_LIMIT = 100
+
+function recordCommand(cmd: LayoutCommand): void {
+  past.push(cmd)
+  if (past.length > HISTORY_LIMIT) past.shift()
+  future.length = 0
+}
+
 /** Persist a widget layout (grid units + quarter-turn rotation). */
-async function setWidgetLayout(panelId: number, nodeId: string, layout: WidgetLayout): Promise<void> {
+async function setWidgetLayout(
+  panelId: number,
+  nodeId: string,
+  layout: WidgetLayout | null,
+  opts: LayoutCommandOptions = {},
+): Promise<void> {
+  let before: WidgetLayout | null = (opts.before as WidgetLayout | null | undefined) ?? null
   await patchGraphNode(panelId, nodeId, (data) => {
+    if (opts.before === undefined) before = (data.layout as WidgetLayout | undefined) ?? null
     data.layout = layout
   })
+  if (opts.record !== false) {
+    recordCommand({ kind: 'widget', panelId, nodeId, before, after: layout })
+  }
 }
 
 /** Merge arbitrary fields into a widget node's `data` (properties panel). */
@@ -215,10 +255,48 @@ function previewPanelLayout(panelId: number, box: Box): Box {
 }
 
 /** Preview + persist one finished gesture. */
-async function commitPanelLayout(panelId: number, box: Box): Promise<void> {
+async function commitPanelLayout(
+  panelId: number,
+  box: Box,
+  opts: LayoutCommandOptions = {},
+): Promise<void> {
   const clamped = clampBox(box, PANEL_MIN_W, PANEL_MIN_H)
+  const panel = sortedPanels.value.find((p) => p.id === panelId)
+  // During a drag the override already holds the previewed box, so the
+  // pre-gesture value must come from the caller (gesture start box).
+  const before: Box =
+    opts.before !== undefined ? (opts.before as Box) : panel ? boxOf(panel) : clamped
   state.layoutOverrides[panelId] = clamped
   await api.updatePanel(panelId, { layout: { ...clamped } })
+  if (opts.record !== false) {
+    recordCommand({ kind: 'panel', panelId, before, after: clamped })
+  }
+}
+
+/** Undo the last recorded layout change; false when nothing to undo. */
+async function undo(): Promise<boolean> {
+  const cmd = past.pop()
+  if (!cmd) return false
+  future.push(cmd)
+  if (cmd.kind === 'widget') {
+    await setWidgetLayout(cmd.panelId, cmd.nodeId, cmd.before, { record: false })
+  } else if (sortedPanels.value.some((p) => p.id === cmd.panelId)) {
+    await commitPanelLayout(cmd.panelId, cmd.before, { record: false })
+  }
+  return true
+}
+
+/** Redo the last undone layout change; false when nothing to redo. */
+async function redo(): Promise<boolean> {
+  const cmd = future.pop()
+  if (!cmd) return false
+  past.push(cmd)
+  if (cmd.kind === 'widget') {
+    await setWidgetLayout(cmd.panelId, cmd.nodeId, cmd.after, { record: false })
+  } else if (sortedPanels.value.some((p) => p.id === cmd.panelId)) {
+    await commitPanelLayout(cmd.panelId, cmd.after, { record: false })
+  }
+  return true
 }
 
 /** Move a panel to the top of the z-order (max sort_order + 1). */
@@ -274,6 +352,8 @@ export function useDashboard() {
     previewPanelLayout,
     commitPanelLayout,
     bringToFront,
+    undo,
+    redo,
     setWidgetLayout,
     setWidgetData,
     select,
