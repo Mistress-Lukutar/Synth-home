@@ -1,12 +1,19 @@
-"""Connection router: COM-port discovery and connect/disconnect."""
+'''
+File:   connection.py
+Brief:  Connection router: MQTT broker status and connect/disconnect for the
+        Zigbee2MQTT-backed hub.
+Author: Mistress-Lukutar
+Date:   2026-12-25
+Version: v0.2.0
+'''
 
 import asyncio
 from typing import Annotated
 
-import serial.tools.list_ports
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db import async_session
 from app.dependencies import get_hub_service
 from app.models.db_models import SystemSetting
@@ -36,11 +43,9 @@ async def _save_last_port(port: str) -> None:
 
 @router.get("/api/ports", response_model=PortsResponse)
 async def list_ports() -> dict:
-    """List available COM ports."""
-    ports = await asyncio.to_thread(
-        lambda: [port.device for port in serial.tools.list_ports.comports()]
-    )
-    return {"ports": ports}
+    """List connectable hubs (the MQTT broker URL; one entry)."""
+    server = get_settings().z2m_mqtt_server
+    return {"ports": [server] if server else []}
 
 
 @router.post("/api/connect")
@@ -48,12 +53,13 @@ async def connect_port(
     req: ConnectRequest,
     service: Annotated[HubService, Depends(get_hub_service)],
 ) -> StatusResponse:
-    """Connect to the hub on the selected COM port."""
-    ok = await service.connect(req.port)
+    """Connect to the hub (MQTT broker running Zigbee2MQTT)."""
+    broker_url = req.port or get_settings().z2m_mqtt_server
+    ok = await service.connect(broker_url)
     if ok:
-        await _save_last_port(req.port)
-        return StatusResponse(success=True, data={"port": req.port})
-    return StatusResponse(success=False, error=f"Failed to connect to {req.port}")
+        await _save_last_port(broker_url)
+        return StatusResponse(success=True, data={"port": broker_url})
+    return StatusResponse(success=False, error=f"Failed to connect to {broker_url}")
 
 
 @router.post("/api/disconnect")
@@ -74,15 +80,3 @@ async def get_status(
         "connected": service.is_connected(),
         "port": service.get_port(),
     }
-
-
-@router.post("/api/debug/hub-raw")
-async def debug_hub_raw(
-    payload: dict,
-    service: Annotated[HubService, Depends(get_hub_service)],
-) -> StatusResponse:
-    """Send a raw JSON payload directly to the hub serial port."""
-    if not service.is_connected():
-        return StatusResponse(success=False, error="Hub not connected")
-    await service._client.send_raw(payload)
-    return StatusResponse(success=True)

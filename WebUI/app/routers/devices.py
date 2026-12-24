@@ -87,18 +87,6 @@ async def rename_device(
 
 
 @router.post(
-    "/api/devices/{ieee}/ping", status_code=status.HTTP_202_ACCEPTED, response_model=CommandResponse
-)
-async def ping_device(
-    ieee: str,
-    service: Annotated[HubService, Depends(require_connection)],
-) -> CommandResponse:
-    """Send a liveness ping to a Zigbee device."""
-    result = await service.ping_device(ieee)
-    return CommandResponse(correlation_id=result["correlation_id"], status=result["status"])
-
-
-@router.post(
     "/api/devices/{ieee}/reinterview",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=CommandResponse,
@@ -133,7 +121,7 @@ async def read_device_attr(
     req: ReadAttrRequest,
     service: Annotated[HubService, Depends(require_connection)],
 ) -> CommandResponse:
-    """Read a Zigbee cluster attribute from a device."""
+    """Return a cached attribute value (Zigbee2MQTT has no raw reads)."""
     result = await service.read_attr(ieee, req.endpoint, req.cluster, req.attribute)
     return CommandResponse(correlation_id=result["correlation_id"], status=result["status"])
 
@@ -143,10 +131,10 @@ async def read_attr_batch(
     items: list[ReadAttrBatchItem],
     service: Annotated[HubService, Depends(require_connection)],
 ) -> list[CommandResponse]:
-    """Batch read attributes from multiple devices/endpoints in one request.
+    """Batch-read attributes from multiple devices (cache-backed no-op).
 
-    Sends are paced by HubService; items with an ``attributes`` list become
-    one multi-attribute read per cluster instead of one read per attribute.
+    Zigbee2MQTT pushes state on change, so raw attribute reads do not exist;
+    this endpoint stays for API compatibility and reports ``cached``.
     """
     results: list[CommandResponse] = []
     for item in items:
@@ -168,10 +156,10 @@ async def delete_device(
     service: Annotated[HubService, Depends(get_hub_service)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> StatusResponse:
-    """Remove a device from the firmware device table, then from the database.
+    """Remove a device from the Zigbee2MQTT network, then from the database.
 
-    The firmware remove is best-effort: it must not block the DB cleanup when
-    the hub is disconnected or the entry is already gone there — otherwise the
+    The Z2M remove is best-effort: it must not block the DB cleanup when the
+    hub is disconnected or the entry is already gone there — otherwise the
     next device_list sync would resurrect the record.
     """
     import structlog
@@ -181,13 +169,13 @@ async def delete_device(
         result = await service.remove_device(ieee)
         if not result.get("ok", False):
             logger.warning(
-                "firmware_remove_not_ok",
+                "z2m_remove_not_ok",
                 ieee=ieee,
                 error=result.get("error"),
                 status=result.get("status"),
             )
     except Exception:
-        logger.warning("firmware_remove_unreachable", ieee=ieee, exc_info=True)
+        logger.warning("z2m_remove_unreachable", ieee=ieee, exc_info=True)
 
     repo = DeviceRepository(db)
     deleted = await repo.delete(ieee)

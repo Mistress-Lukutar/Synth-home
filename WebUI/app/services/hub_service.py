@@ -1,8 +1,18 @@
-"""Business-logic service wrapper around HubClient."""
+'''
+File:   hub_service.py
+Brief:  Business-logic service wrapper around the hub transport (Zigbee2MQTT
+        over MQTT). Owns the in-memory device cache, the per-device command
+        FIFO and delegates all persisted state to DeviceStateManager.
+Author: Mistress-Lukutar
+Date:   2026-12-25
+Version: v0.3.0
+'''
+
+from __future__ import annotations
 
 import asyncio
-import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,24 +21,45 @@ import structlog
 from app.exceptions import HubConnectionError
 from app.services.device_state_manager import DeviceStateManager
 from app.services.event_bus import EventBus
-from app.services.hub_client import HubClient
-from app.services.protocol import ProtocolHandler
+from app.services.z2m_client import Z2mClient
 
 logger = structlog.get_logger(__name__)
 
-PING_INTERVAL_SECONDS = 30
-PING_TIMEOUT_SECONDS = 3.0
-PENDING_COMMAND_TTL_SECONDS = 60
+# Housekeeping cycle: sweep stale pending commands, log traffic summary.
+HOUSEKEEPING_INTERVAL_SECONDS = 30.0
+PENDING_COMMAND_TTL_SECONDS = 60.0
 
-# Per-device command queue: retries and pacing.
+# Per-device command queue: retries and pacing. Zigbee2MQTT gives no
+# per-command completion events, so a successful publish resolves the
+# command; retries only cover broker/publish failures.
 COMMAND_RETRY_MAX = 3
 COMMAND_RETRY_BACKOFF_S = (0.5, 2.0)
-# Wait for a terminal firmware outcome before retrying. Level/color ramp for
-# up to ~15 s in the tracker, instant commands time out at 5 s.
-COMMAND_RESOLVE_TIMEOUT_S = {"level": 20.0, "color": 20.0, "color_ct": 20.0}
-COMMAND_RESOLVE_TIMEOUT_DEFAULT_S = 10.0
-# Minimum gap between read_attr sends (the poll storm mitigation).
-READ_SEND_MIN_GAP_S = 0.03
+
+# Reverse map for cache-backed reads: (cluster_id, attr_id) -> state key.
+# Zigbee2MQTT has no raw attribute reads; read_* answers from the cache the
+# push-maintained state worker keeps fresh.
+_READ_ATTR_TO_STATE_KEY: dict[tuple[int, int], str] = {
+    (0x0006, 0x0000): "on",
+    (0x0008, 0x0000): "level",
+    (0x0008, 0x0002): "level_min",
+    (0x0008, 0x0003): "level_max",
+    (0x000C, 0x0055): "power_w",
+    (0x0702, 0x0000): "energy_wh",
+    (0x0B04, 0x0505): "voltage_v",
+    (0x0B04, 0x0508): "current_ma",
+    (0x0B04, 0x050B): "power_w",
+    (0x0300, 0x0000): "hue",
+    (0x0300, 0x0001): "sat",
+    (0x0300, 0x0003): "x",
+    (0x0300, 0x0004): "y",
+    (0x0300, 0x0007): "ct",
+    (0xFCC0, 0x0003): "temperature_c",
+    (0xFCC0, 0x0005): "power_outages",
+    (0xFCC0, 0x0095): "energy_kwh",
+    (0xFCC0, 0x0096): "voltage_v",
+    (0xFCC0, 0x0097): "current_ma",
+    (0xFCC0, 0x0098): "power_w",
+}
 
 
 @dataclass
@@ -45,7 +76,7 @@ class QueuedCommand:
 
 
 class HubService:
-    """Async business-logic wrapper for hub communication.
+    """Async business-logic wrapper for hub communication (Zigbee2MQTT).
 
     This class owns the in-memory device cache used by graph executors and the
     API. All persisted state updates are delegated to
@@ -53,9 +84,9 @@ class HubService:
     ``Device.state`` and ``Device.online``.
 
     Device commands go through a per-device FIFO worker: sends to one device
-    keep their issue order (``on`` -> ``level`` -> ``color`` scene fan-outs),
-    and failed attempts are retried with backoff using the same correlation
-    id, so the id returned to the caller stays valid across retries.
+    keep their issue order (``on`` -> ``level`` -> ``color`` scene fan-outs).
+    A successful publish resolves the command (Zigbee2MQTT reports no acks);
+    publish failures are retried with backoff using the same correlation id.
 
     Not a singleton — instantiated per application lifespan or test fixture.
     """
@@ -64,15 +95,15 @@ class HubService:
         self,
         event_bus: EventBus,
         state_manager: DeviceStateManager | None = None,
-        client: HubClient | None = None,
+        client: Z2mClient | None = None,
     ) -> None:
         self._event_bus = event_bus
-        self._client = client or HubClient(ProtocolHandler(), event_bus=event_bus)
+        self._client = client or Z2mClient(event_bus=event_bus)
         self._client.set_on_message(self._on_hub_message)
         self._devices: list[dict[str, Any]] = []
         self._bg_tasks: set[asyncio.Task] = set()
-        self._ping_task: asyncio.Task | None = None
-        self._stop_ping = asyncio.Event()
+        self._housekeeping_task: asyncio.Task | None = None
+        self._stop_housekeeping = asyncio.Event()
         # State changes are applied by a single ordered worker: spawning one
         # task per event let rapid reports during a dimming ramp (e.g. 110
         # then 128) race for the per-device lock and leave the older value
@@ -81,13 +112,12 @@ class HubService:
         self._state_worker: asyncio.Task | None = None
         # Per-device command FIFOs and their consumer tasks.
         self._device_queues: dict[str, asyncio.Queue[QueuedCommand]] = {}
-        # Outbound read pacing state.
-        self._read_pace_lock = asyncio.Lock()
-        self._last_read_ts = float("-inf")
+        # Group id -> Z2M group name resolver (wired from GroupManager).
+        self._group_name_resolver: Callable[[int], str | None] | None = None
         # Traffic counters for the periodic summary log.
         self._stats = {
             "commands_sent": 0,
-            "reads_sent": 0,
+            "reads_served": 0,
             "events_received": 0,
             "state_changes": 0,
             "hub_errors": 0,
@@ -103,26 +133,27 @@ class HubService:
         return self._client.is_connected()
 
     def get_port(self) -> str | None:
+        """Return the broker URL of the active connection (for /health)."""
         return self._client.get_port()
 
-    async def connect(self, port: str) -> bool:
-        """Connect to the hub on the given COM port."""
-        logger.info("connecting_to_hub", port=port)
-        ok = await self._client.connect(port)
+    async def connect(self, broker_url: str) -> bool:
+        """Connect to the MQTT broker running Zigbee2MQTT."""
+        logger.info("connecting_to_hub", broker=broker_url)
+        ok = await self._client.connect(broker_url)
         if ok:
-            logger.info("hub_connected", port=port)
-            await self._event_bus.publish("hub_connected", {"port": port})
+            logger.info("hub_connected", broker=broker_url)
+            await self._event_bus.publish("hub_connected", {"port": broker_url})
             self._spawn_background(self.fetch_devices())
-            self._start_ping_loop()
+            self._start_housekeeping()
         else:
-            logger.warning("hub_connect_failed", port=port)
+            logger.warning("hub_connect_failed", broker=broker_url)
         return ok
 
     async def disconnect(self) -> None:
-        """Disconnect from the hub and cancel background tasks."""
+        """Disconnect from the broker and cancel background tasks."""
         if self.is_connected():
             logger.info("disconnecting_from_hub")
-        self._stop_ping_loop()
+        self._stop_housekeeping_loop()
         # Drop queued commands: a fresh connect re-syncs everything anyway.
         self._device_queues.clear()
         await self._cancel_background_tasks()
@@ -135,7 +166,7 @@ class HubService:
         await self._event_bus.publish("hub_disconnected", {})
 
     # ------------------------------------------------------------------
-    # Command path: per-device FIFO with retries
+    # Command path: per-device FIFO with publish retries
     # ------------------------------------------------------------------
 
     async def send_command(
@@ -179,28 +210,19 @@ class HubService:
     async def send_group_command(
         self, group_id: int, action: str, params: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Groupcast a command to a Zigbee group address.
+        """Groupcast a command to a Zigbee2MQTT group topic.
 
-        One frame reaches every member; no per-device FIFO and no pending
+        One publish reaches every member; no per-device FIFO and no pending
         command are registered because members do not report groupcast
-        results (state arrives later via regular reports/polling).
+        results (state arrives later via regular reports).
         """
         if not self.is_connected():
             raise HubConnectionError()
-        return await self._client.send_group_command(group_id, action, params)
-
-    async def send_zcl_cmd(
-        self,
-        ieee: str,
-        endpoint: int | None,
-        cluster: str,
-        cmd_id: int,
-        payload_hex: str = "",
-    ) -> dict[str, Any]:
-        """Raw ZCL command to one device (group membership management)."""
-        if not self.is_connected():
-            raise HubConnectionError()
-        return await self._client.send_zcl_cmd(ieee, endpoint, cluster, cmd_id, payload_hex)
+        name = self._group_name_resolver(group_id) if self._group_name_resolver else None
+        if not name:
+            logger.warning("group_name_unresolved", group_id=group_id)
+            return {"correlation_id": f"corr-{uuid.uuid4().hex[:12]}", "status": "ignored"}
+        return await self._client.send_group_command(name, action, params)
 
     async def _device_worker(self, ieee: str) -> None:
         """Consume one device's command FIFO in order, with retries."""
@@ -219,8 +241,13 @@ class HubService:
                 queue.task_done()
 
     async def _process_command(self, cmd: QueuedCommand) -> None:
-        """Send one command, retrying terminal failures with backoff."""
-        timeout = COMMAND_RESOLVE_TIMEOUT_S.get(cmd.action, COMMAND_RESOLVE_TIMEOUT_DEFAULT_S)
+        """Publish one command; a successful publish resolves it.
+
+        Zigbee2MQTT has no ack/command_status events, so there is nothing to
+        wait for after the publish: the command resolves as ``delivered``
+        immediately and the real value lands later via ``state_change``.
+        Retries only cover publish failures (broker down mid-flight).
+        """
         for attempt in range(1, COMMAND_RETRY_MAX + 1):
             if not self.is_connected():
                 logger.warning(
@@ -232,9 +259,9 @@ class HubService:
                 return
 
             params = dict(cmd.params) if cmd.params else {}
-            # A lamp transitioning from off ignores plain MoveToLevel; when
-            # the cache says the device is off (or unknown), send
-            # MoveToLevelWithOnOff so the level applies atomically.
+            # A lamp transitioning from off ignores plain brightness sets;
+            # when the cache says the device is off (or unknown), include
+            # the on state so the level applies atomically.
             if (
                 cmd.action == "level"
                 and cmd.endpoint is not None
@@ -246,7 +273,7 @@ class HubService:
                 cmd.correlation_id, cmd.ieee, cmd.endpoint, cmd.action
             )
             try:
-                await self._client.send_command(
+                result = await self._client.send_command(
                     cmd.ieee,
                     cmd.action,
                     params,
@@ -261,44 +288,37 @@ class HubService:
                     error=str(exc),
                 )
                 self._state_manager.fail_pending(cmd.correlation_id, "send_failed")
-
-            outcome = await self._state_manager.wait_resolution(cmd.correlation_id, timeout)
-            result = (outcome or {}).get("outcome")
-            if result in ("resolved_by_state_change", "delivered", "completed"):
-                logger.info(
-                    "command_resolved",
+                if attempt < COMMAND_RETRY_MAX:
+                    backoff = COMMAND_RETRY_BACKOFF_S[
+                        min(attempt - 1, len(COMMAND_RETRY_BACKOFF_S) - 1)
+                    ]
+                    await asyncio.sleep(backoff)
+                    continue
+                logger.warning(
+                    "command_failed_final",
                     ieee=cmd.ieee,
                     action=cmd.action,
-                    attempt=attempt,
-                    outcome=result,
                     correlation_id=cmd.correlation_id,
                 )
                 return
 
-            if result == "expired":
-                # TTL sweep already gave up on this id; stop retrying.
+            if result.get("status") == "ignored":
+                # Action unsupported by the transport (e.g. raw zcl_cmd):
+                # terminal, do not retry.
+                self._state_manager.fail_pending(cmd.correlation_id, "unsupported_action")
                 return
 
+            await self._state_manager.on_command_status(
+                cmd.correlation_id, "delivered", cmd.ieee, None
+            )
             logger.info(
-                "command_attempt_failed",
+                "command_published",
                 ieee=cmd.ieee,
                 action=cmd.action,
                 attempt=attempt,
-                outcome=result or "no_response",
                 correlation_id=cmd.correlation_id,
             )
-            if attempt < COMMAND_RETRY_MAX:
-                backoff = COMMAND_RETRY_BACKOFF_S[
-                    min(attempt - 1, len(COMMAND_RETRY_BACKOFF_S) - 1)
-                ]
-                await asyncio.sleep(backoff)
-
-        logger.warning(
-            "command_failed_final",
-            ieee=cmd.ieee,
-            action=cmd.action,
-            correlation_id=cmd.correlation_id,
-        )
+            return
 
     def _cached_on(self, ieee: str, endpoint: int) -> bool:
         """True when the cached state says the endpoint is on."""
@@ -309,54 +329,51 @@ class HubService:
         return False
 
     # ------------------------------------------------------------------
-    # Read path: paced multi- and single-attribute reads
+    # Read path: cache-backed (Zigbee2MQTT has no raw attribute reads)
     # ------------------------------------------------------------------
 
-    async def _pace_read_send(self) -> None:
-        """Serialize outbound reads with a minimum gap between sends."""
-        async with self._read_pace_lock:
-            now = time.monotonic()
-            wait = READ_SEND_MIN_GAP_S - (now - self._last_read_ts)
-            if wait > 0:
-                await asyncio.sleep(wait)
-            self._last_read_ts = time.monotonic()
+    @staticmethod
+    def _parse_hex_id(value: str | int | None) -> int | None:
+        """Parse a hex-string or int cluster/attribute id."""
+        if value is None:
+            return None
+        if isinstance(value, int):
+            return value
+        try:
+            return int(value, 16) if str(value).startswith("0x") else int(value)
+        except (ValueError, TypeError):
+            return None
+
+    def _cached_attr_value(
+        self, ieee: str, endpoint: int | None, cluster: str, attribute: str
+    ) -> Any:
+        """Look one attribute up in the push-maintained device cache."""
+        cluster_id = self._parse_hex_id(cluster)
+        attr_id = self._parse_hex_id(attribute)
+        if cluster_id is None or attr_id is None:
+            return None
+        key = _READ_ATTR_TO_STATE_KEY.get((cluster_id, attr_id))
+        if key is None:
+            return None
+        for dev in self._devices:
+            if dev.get("ieee") == ieee:
+                ep_key = str(endpoint or 1)
+                return (dev.get("state") or {}).get(ep_key, {}).get(key)
+        return None
 
     async def read_attr(
         self, ieee: str, endpoint: int | None, cluster: str, attribute: str
     ) -> dict[str, Any]:
-        if not self.is_connected():
-            raise HubConnectionError()
-        await self._pace_read_send()
-        result = await self._client.read_attr(ieee, endpoint, cluster, attribute)
-        self._stats["reads_sent"] += 1
-        logger.debug(
-            "read_attr_sent",
-            ieee=ieee,
-            endpoint=endpoint,
-            cluster=cluster,
-            attribute=attribute,
-            correlation_id=result.get("correlation_id"),
-        )
-        return result
+        """No-op read: Zigbee2MQTT pushes state, raw reads do not exist."""
+        self._stats["reads_served"] += 1
+        return {"correlation_id": f"cache-{uuid.uuid4().hex[:8]}", "status": "cached"}
 
     async def read_attrs(
         self, ieee: str, endpoint: int | None, cluster: str, attributes: list[str]
     ) -> dict[str, Any]:
-        """Read several attributes of one cluster in a single ZCL frame."""
-        if not self.is_connected():
-            raise HubConnectionError()
-        await self._pace_read_send()
-        result = await self._client.read_attrs(ieee, endpoint, cluster, attributes)
-        self._stats["reads_sent"] += 1
-        logger.debug(
-            "read_attrs_sent",
-            ieee=ieee,
-            endpoint=endpoint,
-            cluster=cluster,
-            attributes=attributes,
-            correlation_id=result.get("correlation_id"),
-        )
-        return result
+        """No-op multi-read (see read_attr)."""
+        self._stats["reads_served"] += 1
+        return {"correlation_id": f"cache-{uuid.uuid4().hex[:8]}", "status": "cached"}
 
     async def read_attr_and_wait(
         self,
@@ -366,55 +383,48 @@ class HubService:
         attribute: str,
         timeout: float = 5.0,
     ) -> dict[str, Any]:
-        if not self.is_connected():
-            raise HubConnectionError()
-        await self._pace_read_send()
-        result = await self._client.read_attr_and_wait(ieee, endpoint, cluster, attribute, timeout)
-        logger.info(
-            "read_attr_wait_done",
-            ieee=ieee,
-            cluster=cluster,
-            attribute=attribute,
-            status=result.get("status"),
-        )
-        return result
+        """Answer a blocking read from the device cache (no hub round trip)."""
+        value = self._cached_attr_value(ieee, endpoint, cluster, attribute)
+        self._stats["reads_served"] += 1
+        return {
+            "correlation_id": f"cache-{uuid.uuid4().hex[:8]}",
+            "status": "cached" if value is not None else "no_value",
+            "value": value,
+        }
+
+    # ------------------------------------------------------------------
+    # Bridge operations
+    # ------------------------------------------------------------------
 
     async def permit_join(self, duration: int) -> dict[str, Any]:
         if not self.is_connected():
             raise HubConnectionError()
         result = await self._client.permit_join(duration)
-        logger.info("permit_join_sent", duration=duration)
+        logger.info("permit_join_sent", duration=duration, status=result.get("status"))
         return result
 
     async def remove_device(self, ieee: str) -> dict[str, Any]:
-        """Ask the firmware to drop a device from its table.
+        """Ask Zigbee2MQTT to remove a device (ZDO leave + table drop).
 
-        Returns the ``remove_ack`` payload. ``ok=false`` with
-        ``error=ESP_ERR_NOT_FOUND`` is normal for a stale DB row whose
-        firmware entry is already gone; callers treat it as non-fatal.
+        Returns the bridge response. ``ok=false`` is non-fatal for callers:
+        the DB cleanup must not block on a stale or already-removed entry.
         """
         if not self.is_connected():
             raise HubConnectionError()
         result = await self._client.remove_device(ieee)
-        logger.info(
-            "remove_device_done",
-            ieee=ieee,
-            ok=result.get("ok"),
-            status=result.get("status"),
-        )
+        logger.info("remove_device_done", ieee=ieee, ok=result.get("ok"))
         return result
 
     async def reinterview(self, ieee: str) -> dict[str, Any]:
-        """Ask the firmware to re-interview a device (refresh endpoint list)."""
+        """Re-run the Zigbee2MQTT interview for a device."""
         if not self.is_connected():
             raise HubConnectionError()
-        result = await self._client.send_command(ieee, "reinterview")
-        logger.info(
-            "reinterview_sent",
-            ieee=ieee,
-            correlation_id=result["correlation_id"],
-        )
-        return result
+        result = await self._client.reinterview(ieee)
+        logger.info("reinterview_sent", ieee=ieee, ok=result.get("ok"))
+        return {
+            "correlation_id": f"reinterview-{uuid.uuid4().hex[:8]}",
+            "status": "ok" if result.get("ok") else result.get("status", "error"),
+        }
 
     async def fetch_devices(self) -> list[dict[str, Any]]:
         if not self.is_connected():
@@ -422,18 +432,41 @@ class HubService:
         try:
             devices = await self._client.fetch_devices()
         except Exception:
-            # Serial write failed mid-recovery; the reader will restore the
-            # link. Report "no data" so callers fall back to cached/DB state.
-            logger.exception("fetch_devices_send_failed")
+            logger.exception("fetch_devices_failed")
             return []
         if not devices:
-            logger.warning("fetch_devices_empty_or_timeout")
+            logger.warning("fetch_devices_empty")
         else:
             await self._sync_devices(devices)
         return devices
 
     def get_cached_devices(self) -> list[dict[str, Any]]:
         return list(self._devices)
+
+    # ------------------------------------------------------------------
+    # Group / name helpers (wired by main.py and GroupManager)
+    # ------------------------------------------------------------------
+
+    def set_group_name_resolver(self, resolver: Callable[[int], str | None]) -> None:
+        """Install the group id -> Z2M group name resolver."""
+        self._group_name_resolver = resolver
+
+    def get_friendly_name(self, ieee: str) -> str | None:
+        """Z2M friendly name for an ieee (None until the device is known)."""
+        getter = getattr(self._client, "get_friendly_name", None)
+        return getter(ieee) if getter is not None else None
+
+    async def group_add(self, name: str, members: list[str]) -> dict[str, Any]:
+        """Create/update a Z2M group with the given member friendly names."""
+        if not self.is_connected():
+            raise HubConnectionError()
+        return await self._client.group_add(name, members)
+
+    async def group_remove(self, name: str) -> dict[str, Any]:
+        """Delete a Z2M group."""
+        if not self.is_connected():
+            raise HubConnectionError()
+        return await self._client.group_remove(name)
 
     # ------------------------------------------------------------------
     # Inbound hub messages
@@ -507,11 +540,10 @@ class HubService:
         self._spawn_background(self._event_bus.publish("hub_message", {"data": data}))
 
     async def _handle_hub_error(self, data: dict[str, Any]) -> None:
-        """React to firmware ``error`` events instead of ignoring them.
+        """React to ``error`` events instead of ignoring them.
 
-        ``invalid_json`` / ``busy`` mean a command line was lost before it
-        executed; resolve the matching (or oldest) pending command so its
-        device worker retries it, instead of hanging until the TTL sweep.
+        Keep for protocol compatibility: resolve the matching (or oldest)
+        pending command so its device worker retries it.
         """
         message = data.get("message", "unknown")
         self._stats["hub_errors"] += 1
@@ -527,7 +559,7 @@ class HubService:
                 logger.info("oldest_pending_failed", correlation_id=oldest, reason=message)
 
     async def _handle_command_failed(self, data: dict[str, Any]) -> None:
-        """Resolve a pending command the firmware rejected outright."""
+        """Resolve a pending command the transport rejected outright."""
         correlation_id = data.get("correlation_id")
         if not correlation_id:
             return
@@ -569,7 +601,7 @@ class HubService:
         return merged
 
     async def _handle_ping_result(self, data: dict[str, Any]) -> None:
-        """Update online state from a firmware ping_result event."""
+        """Update online state from an availability (ping_result) event."""
         ieee = data.get("ieee")
         online = bool(data.get("online", False))
         if not ieee:
@@ -585,7 +617,7 @@ class HubService:
         await self._state_manager.on_command_status(correlation_id, status, ieee, cluster)
 
     async def _handle_ack(self, data: dict[str, Any], evt: str) -> None:
-        """Handle *_ack events (on_ack, off_ack, toggle_ack, level_ack, etc.)."""
+        """Handle legacy ``*_ack`` events (kept for protocol compatibility)."""
         correlation_id = data.get("correlation_id")
         ok = data.get("ok", False)
         error = data.get("error")
@@ -610,18 +642,9 @@ class HubService:
                 attr_hex = change.get("attribute", "")
                 value = change.get("value")
                 endpoint_id = change.get("endpoint")
-                try:
-                    cluster_id = (
-                        int(cluster_hex, 16)
-                        if isinstance(cluster_hex, str) and cluster_hex.startswith("0x")
-                        else int(cluster_hex)
-                    )
-                    attr_id = (
-                        int(attr_hex, 16)
-                        if isinstance(attr_hex, str) and attr_hex.startswith("0x")
-                        else int(attr_hex)
-                    )
-                except (ValueError, TypeError):
+                cluster_id = self._parse_hex_id(cluster_hex)
+                attr_id = self._parse_hex_id(attr_hex)
+                if cluster_id is None or attr_id is None:
                     continue
                 await self._state_manager.apply_state_change(
                     ieee, endpoint_id, cluster_id, attr_id, value
@@ -629,8 +652,8 @@ class HubService:
         else:
             # Old flat format fallback
             endpoint_id = data.get("endpoint")
-            cluster_id = data.get("cluster_id")
-            attr_id = data.get("attr_id")
+            cluster_id = self._parse_hex_id(data.get("cluster_id"))
+            attr_id = self._parse_hex_id(data.get("attr_id"))
             value = data.get("value")
             if cluster_id is not None and attr_id is not None and value is not None:
                 await self._state_manager.apply_state_change(
@@ -686,127 +709,58 @@ class HubService:
         self._bg_tasks.clear()
 
     # ------------------------------------------------------------------
-    # Liveness ping loop
+    # Housekeeping loop
     # ------------------------------------------------------------------
 
-    def _start_ping_loop(self) -> None:
-        """Start the periodic liveness ping loop."""
-        self._stop_ping.clear()
-        if self._ping_task is not None and not self._ping_task.done():
+    def _start_housekeeping(self) -> None:
+        """Start the periodic housekeeping loop."""
+        self._stop_housekeeping.clear()
+        if self._housekeeping_task is not None and not self._housekeeping_task.done():
             return
-        self._ping_task = asyncio.create_task(self._ping_loop())
+        self._housekeeping_task = asyncio.create_task(self._housekeeping_loop())
 
-    def _stop_ping_loop(self) -> None:
-        """Signal the ping loop to stop."""
-        self._stop_ping.set()
-        if self._ping_task is not None and not self._ping_task.done():
-            self._ping_task.cancel()
+    def _stop_housekeeping_loop(self) -> None:
+        """Signal the housekeeping loop to stop."""
+        self._stop_housekeeping.set()
+        if self._housekeeping_task is not None:
+            self._housekeeping_task.cancel()
 
-    async def _ping_loop(self) -> None:
-        """Periodically ping all known devices to detect offline state.
+    async def _housekeeping_loop(self) -> None:
+        """Periodically sweep stale pending commands and log traffic.
 
-        The loop survives transient serial outages: HubClient recovers the
-        port on its own, so a down cycle is skipped, not fatal. Only a user
-        disconnect (stop event) or task cancellation ends the loop.
+        Liveness no longer needs pings: Zigbee2MQTT's availability extension
+        pings devices itself and publishes ``<name>/availability``, which
+        arrives as ``ping_result`` events.
         """
         try:
-            while not self._stop_ping.is_set():
+            while not self._stop_housekeeping.is_set():
                 try:
-                    await asyncio.wait_for(self._stop_ping.wait(), timeout=PING_INTERVAL_SECONDS)
+                    await asyncio.wait_for(
+                        self._stop_housekeeping.wait(), timeout=HOUSEKEEPING_INTERVAL_SECONDS
+                    )
                 except asyncio.TimeoutError:
                     pass
-                if self._stop_ping.is_set():
+                if self._stop_housekeeping.is_set():
                     break
-                if not self.is_connected():
-                    logger.info("ping_cycle_skipped_not_connected")
-                    continue
                 try:
                     self._log_traffic_summary()
-                    # Drop pending commands whose firmware event was lost.
+                    # Drop pending commands whose resolution never arrived.
                     expired = self._state_manager.sweep_expired(PENDING_COMMAND_TTL_SECONDS)
                     if expired:
                         logger.info("pending_commands_swept", count=expired)
-                    await self._ping_all_devices()
                 except Exception:
-                    logger.exception("ping_cycle_failed")
+                    logger.exception("housekeeping_cycle_failed")
         except asyncio.CancelledError:
-            logger.debug("ping_loop_cancelled")
+            logger.debug("housekeeping_loop_cancelled")
         except Exception:
-            logger.exception("ping_loop_failed")
+            logger.exception("housekeeping_loop_failed")
 
     def _log_traffic_summary(self) -> None:
-        """One summary line per ping cycle so loss is countable (Phase 0)."""
+        """One summary line per housekeeping cycle so loss is countable."""
         stats = dict(self._stats)
-        logger.info("hub_traffic_summary", period_s=PING_INTERVAL_SECONDS, **stats)
+        logger.info("hub_traffic_summary", period_s=HOUSEKEEPING_INTERVAL_SECONDS, **stats)
         for key in self._stats:
             self._stats[key] = 0
-
-    async def ping_device(self, ieee: str) -> dict[str, Any]:
-        """Send a single liveness ping to a device and track the result."""
-        correlation_id = self._new_correlation_id()
-        # Register the response future BEFORE sending: a fast reply would
-        # otherwise be dropped by the protocol handler and look like a timeout.
-        future = self._register_ping_future(correlation_id)
-        try:
-            await self._client.ping(ieee, correlation_id)
-        except Exception:
-            logger.exception("ping_send_failed", ieee=ieee)
-            self._client._protocol._resolve_future(correlation_id, {})
-            raise
-        self._spawn_background(self._wait_ping_result(ieee, correlation_id, future))
-        return {"correlation_id": correlation_id, "status": "pending"}
-
-    async def _ping_all_devices(self) -> None:
-        """Send a ping to every cached device and update liveness state."""
-        if not self.is_connected():
-            return
-        devices = list(self._devices)
-        logger.info("ping_all_devices_start", count=len(devices))
-        for i, dev in enumerate(devices):
-            ieee = dev.get("ieee")
-            if not ieee:
-                continue
-            try:
-                correlation_id = self._new_correlation_id()
-                # Register the response future BEFORE sending (see ping_device).
-                future = self._register_ping_future(correlation_id)
-                await self._client.ping(ieee, correlation_id)
-                self._spawn_background(self._wait_ping_result(ieee, correlation_id, future))
-            except Exception:
-                logger.exception("ping_send_failed", ieee=ieee)
-            # Stagger pings so the Zigbee network is not flooded.
-            if i < len(devices) - 1:
-                await asyncio.sleep(0.5)
-
-    def _register_ping_future(self, correlation_id: str) -> asyncio.Future:
-        """Create and register the future that the ping reply will resolve."""
-        loop = asyncio.get_running_loop()
-        future = loop.create_future()
-        self._client._protocol.register_future(correlation_id, future)
-        return future
-
-    async def _wait_ping_result(
-        self, ieee: str, correlation_id: str, future: asyncio.Future
-    ) -> None:
-        """Wait for the firmware ping_result event and update the DB."""
-        try:
-            data = await asyncio.wait_for(future, timeout=PING_TIMEOUT_SECONDS)
-            status = data.get("status")
-            if status:
-                # Resolved by command_status (emitted before ping_result)
-                online = status in ("completed", "delivered")
-            else:
-                online = bool(data.get("online", False))
-            await self._state_manager.set_device_online(ieee, online)
-        except asyncio.TimeoutError:
-            logger.info("ping_wait_timeout", ieee=ieee, correlation_id=correlation_id)
-            await self._state_manager.set_device_online(ieee, False)
-        finally:
-            self._client._protocol._resolve_future(correlation_id, {})
-
-    def _new_correlation_id(self) -> str:
-        """Generate a short correlation id for hub commands."""
-        return f"ping-{uuid.uuid4().hex[:12]}"
 
     def _update_cached_online(self, ieee: str, online: bool) -> None:
         """Update the in-memory device cache online flag."""

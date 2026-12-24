@@ -8,7 +8,7 @@ packages = ["app"]
 [project]
 name = "zigbeehub-webui"
 version = "0.2.0"
-description = "FastAPI web GUI for ZigbeeHUB (USB Serial)"
+description = "FastAPI web GUI for ZigbeeHUB (MQTT / Zigbee2MQTT)"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -23,7 +23,7 @@ dependencies = [
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
     "structlog>=24.0.0",
-    "pyserial>=3.5",
+    "aiomqtt>=2.3",
     "sqlalchemy[asyncio]>=2.0.0",
     "aiosqlite>=0.20.0",
     "apscheduler>=3.10.0",

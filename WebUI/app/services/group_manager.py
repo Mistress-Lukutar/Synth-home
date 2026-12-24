@@ -1,11 +1,13 @@
-"""Group management: CRUD plus ZCL Add/Remove Group membership sync.
-
-Membership lives in the database (source of truth for the UI) and is mirrored
-into the member devices with ZCL Groups cluster (0x0004) commands, so the
-lamps themselves know the group and can be controlled by groupcast. Sync is
-best-effort: a disconnected hub or a rejecting device is reported per ieee in
-the sync result instead of failing the whole edit.
-"""
+'''
+File:   group_manager.py
+Brief:  Group management: CRUD plus Zigbee2MQTT group membership sync.
+        Membership lives in the database (source of truth for the UI) and is
+        mirrored into Z2M with bridge/request/group/add so groupcast topics
+        reach the member devices.
+Author: Mistress-Lukutar
+Date:   2026-12-25
+Version: v0.2.0
+'''
 
 from __future__ import annotations
 
@@ -17,22 +19,19 @@ from app.models.db_models import Group, GroupMember
 
 logger = structlog.get_logger(__name__)
 
-ZCL_GROUPS_CLUSTER = "0x0004"
-ZCL_CMD_ADD_GROUP = 0x00
-ZCL_CMD_REMOVE_GROUP = 0x04
-# HA devices keep the Groups cluster on endpoint 1.
-GROUPS_ENDPOINT = 1
-
 
 class GroupError(Exception):
     """Raised for invalid group operations (bad address, missing group)."""
 
 
 class GroupManager:
-    """CRUD for groups with best-effort ZCL membership sync."""
+    """CRUD for groups with best-effort Zigbee2MQTT membership sync."""
 
     def __init__(self, hub_service) -> None:
         self._hub = hub_service
+        # In-memory group id -> Z2M group name cache for the HubService
+        # groupcast resolver; loaded at startup and kept on every CRUD.
+        self._group_names: dict[int, str] = {}
 
     # ------------------------------------------------------------------
     # Reads
@@ -56,6 +55,15 @@ class GroupManager:
             "description": group.description,
             "members": members,
         }
+
+    def get_group_name(self, group_id: int) -> str | None:
+        """Z2M group name for a database group id (sync resolver)."""
+        return self._group_names.get(group_id)
+
+    async def load_names(self, db: AsyncSession) -> None:
+        """Populate the name cache from the database (called at startup)."""
+        groups = (await db.execute(select(Group))).scalars().all()
+        self._group_names = {g.id: g.name for g in groups}
 
     # ------------------------------------------------------------------
     # Writes
@@ -82,7 +90,8 @@ class GroupManager:
         for ieee in unique:
             db.add(GroupMember(group_id=group.id, ieee=ieee))
         await db.commit()
-        sync = await self._sync_members(group, unique, [])
+        self._group_names[group.id] = group.name
+        sync = await self._sync_members(group, unique)
         logger.info("group_created", group_id=group.id, address=group.address)
         return {**self._out(group, unique), "sync": sync}
 
@@ -119,6 +128,7 @@ class GroupManager:
                 )
             for ieee in added:
                 db.add(GroupMember(group_id=group_id, ieee=ieee))
+        old_name = group.name
         if name is not None:
             group.name = name
         if description is not None:
@@ -129,30 +139,30 @@ class GroupManager:
             )
             if clash is not None:
                 raise GroupError(f"group address {address} is already in use")
-            # A new address means every member must be re-joined.
-            removed = sorted(current)
-            added = sorted(current)
             group.address = address
         await db.commit()
         member_list = sorted((current - set(removed)) | set(added))
-        sync = await self._sync_members(group, added, removed)
-        logger.info("group_updated", group_id=group_id, added=added, removed=removed)
+        # A renamed group must drop the old Z2M group before creating the new.
+        if old_name != group.name:
+            try:
+                await self._hub.group_remove(old_name)
+            except Exception as exc:  # noqa: BLE001 — rename must survive a down hub
+                logger.warning("group_rename_drop_failed", group=group.id, error=str(exc))
+            self._group_names.pop(group_id, None)
+        self._group_names[group.id] = group.name
+        sync = await self._sync_members(group, member_list)
+        logger.info("group_updated", group_id=group.id, added=added, removed=removed)
         return {**self._out(group, member_list), "sync": sync}
 
     async def delete_group(self, db: AsyncSession, group_id: int) -> dict:
         group = await db.get(Group, group_id)
         if group is None:
             raise GroupError(f"group {group_id} not found")
-        members = [
-            m.ieee
-            for m in (
-                await db.execute(select(GroupMember).where(GroupMember.group_id == group_id))
-            ).scalars()
-        ]
-        sync = await self._sync_members(group, [], members)
+        sync = await self._sync_members(group, [], remove=True)
         await db.execute(delete(GroupMember).where(GroupMember.group_id == group_id))
         await db.delete(group)
         await db.commit()
+        self._group_names.pop(group_id, None)
         logger.info("group_deleted", group_id=group_id)
         return {"success": True, "id": group_id, "sync": sync}
 
@@ -168,26 +178,34 @@ class GroupManager:
         raise GroupError("no free group address")
 
     async def _sync_members(
-        self, group: Group, added: list[str], removed: list[str]
+        self, group: Group, members: list[str], *, remove: bool = False
     ) -> dict:
-        """Mirror membership into devices; report per-ieee failures."""
-        payload = f"{group.address & 0xFF:02x}{(group.address >> 8) & 0xFF:02x}"
+        """Mirror membership into Zigbee2MQTT; report per-ieee failures.
+
+        Z2M groups are addressed by name and ``group/add`` replaces the whole
+        member list atomically, so every edit syncs the final list (removals
+        delete the Z2M group). A disconnected hub or a rejected edit is
+        reported in the sync result instead of failing the whole change.
+        """
         synced: list[str] = []
         failed: dict[str, str] = {}
-        for ieee, cmd_id in [(i, ZCL_CMD_ADD_GROUP) for i in added] + [
-            (i, ZCL_CMD_REMOVE_GROUP) for i in removed
-        ]:
-            try:
-                await self._hub.send_zcl_cmd(
-                    ieee, GROUPS_ENDPOINT, ZCL_GROUPS_CLUSTER, cmd_id, payload
-                )
-                synced.append(ieee)
-            except Exception as exc:  # noqa: BLE001 — per-device report, never fail the edit
-                logger.warning(
-                    "group_membership_sync_failed",
-                    ieee=ieee,
-                    group=group.id,
-                    error=str(exc),
-                )
-                failed[ieee] = str(exc)
+        try:
+            if remove:
+                result = await self._hub.group_remove(group.name)
+                synced = [] if result.get("ok") else []
+                failed = {} if result.get("ok") else {m: str(result) for m in members}
+            else:
+                names = [self._hub.get_friendly_name(ieee) or ieee for ieee in members]
+                result = await self._hub.group_add(group.name, names)
+                if result.get("ok"):
+                    synced = list(members)
+                else:
+                    failed = {m: str(result.get("status", "error")) for m in members}
+        except Exception as exc:  # noqa: BLE001 — per-device report, never fail the edit
+            logger.warning(
+                "group_membership_sync_failed",
+                group=group.id,
+                error=str(exc),
+            )
+            failed = {m: str(exc) for m in members}
         return {"synced": synced, "failed": failed}

@@ -4,7 +4,9 @@ from pydantic import BaseModel, Field
 
 
 class ConnectRequest(BaseModel):
-    port: str = Field(..., min_length=1, description="COM port name (e.g. COM3)")
+    port: str = Field(
+        ..., min_length=1, description="MQTT broker URL (e.g. mqtt://127.0.0.1:1883)"
+    )
 
 
 class CommandRequest(BaseModel):

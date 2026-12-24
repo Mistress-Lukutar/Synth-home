@@ -496,11 +496,10 @@ async function refreshDevices() {
   } catch (e: any) {
     logEvent('Refresh devices error: ' + e.message)
   } finally {
-    state.refreshingDevices = false
+    state.refreshingDevices = false;
   }
-  // Refresh only reloads topology from DB; poll actual attributes so the UI
-  // does not keep showing a stale on/off state.
-  await pollDevices()
+  // Zigbee2MQTT pushes state on change (state_change over SSE), so the UI
+  // needs no attribute polling — refreshDevices only reloads the topology.
 }
 
 async function restoreConnection() {
@@ -550,81 +549,9 @@ async function reorderPanels(fromIndex: number, toIndex: number) {
   }
 }
 
-function _isStaticCached(ep: any, cluster: string, attribute: string): boolean {
-  if (cluster === '0x0008') {
-    if (attribute === '0x0002') return ep.level_min !== undefined
-    if (attribute === '0x0003') return ep.level_max !== undefined
-  }
-  if (cluster === '0x0300') {
-    if (attribute === '0x400A') return ep.color_caps !== undefined
-    if (attribute === '0x400B') return ep.ct_min !== undefined
-    if (attribute === '0x400C') return ep.ct_max !== undefined
-  }
-  return false
-}
-
-async function pollDevices() {
-  if (!state.isConnected) return
-  // Devices with in-flight commands are skipped: the commands themselves
-  // (and the probe reads behind them) carry fresher state than a poll.
-  const busyIeees = new Set<string>()
-  for (const p of state.pendingCommands.values()) busyIeees.add(p.ieee)
-
-  const items: { ieee: string; endpoint?: number; cluster: string; attribute: string; attributes?: string[] }[] = []
-  for (const device of state.devices) {
-    if (device.online === false) continue
-    if (busyIeees.has(device.ieee)) continue
-    const endpoints = device.endpoints || []
-    for (const ep of endpoints) {
-      const epId = ep.id
-      const clusters = ep.clusters || []
-      // One multi-attribute read per cluster: a full color refresh is a
-      // single ZCL frame instead of 10-14 individual reads.
-      if (clusters.includes(6)) {
-        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x0006', attribute: '0x0000', attributes: ['0x0000'] })
-      }
-      if (clusters.includes(8)) {
-        const levelAttrs = ['0x0000']
-        if (!_isStaticCached(ep, '0x0008', '0x0002')) levelAttrs.push('0x0002')
-        if (!_isStaticCached(ep, '0x0008', '0x0003')) levelAttrs.push('0x0003')
-        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x0008', attribute: '0x0000', attributes: levelAttrs })
-      }
-      if (clusters.includes(768)) {
-        const colorAttrs = ['0x0008', '0x0000', '0x0001', '0x0003', '0x0004', '0x0007']
-        if (!_isStaticCached(ep, '0x0300', '0x400A')) colorAttrs.push('0x400A')
-        if (!_isStaticCached(ep, '0x0300', '0x400B')) colorAttrs.push('0x400B')
-        if (!_isStaticCached(ep, '0x0300', '0x400C')) colorAttrs.push('0x400C')
-        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x0300', attribute: '0x0008', attributes: colorAttrs })
-      }
-      // Power meters: live watts on Analog Input, energy on Metering,
-      // voltage/current on Electrical Measurement (e.g. Aqara H2 plug).
-      if (clusters.includes(12)) {
-        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x000C', attribute: '0x0055', attributes: ['0x0055'] })
-      }
-      if (clusters.includes(1794)) {
-        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x0702', attribute: '0x0000', attributes: ['0x0000'] })
-      }
-      if (clusters.includes(2820)) {
-        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0x0B04', attribute: '0x0505', attributes: ['0x0505', '0x0508'] })
-      }
-      // Xiaomi private cluster heartbeat: polled reads because some
-      // firmware generations only push it when bound.
-      if (clusters.includes(64704)) {
-        items.push({ ieee: device.ieee, endpoint: epId, cluster: '0xFCC0', attribute: '0x00F7', attributes: ['0x00F7', '0xFF01'] })
-      }
-    }
-    if (endpoints.length === 0) {
-      items.push({ ieee: device.ieee, endpoint: 1, cluster: '0x0006', attribute: '0x0000', attributes: ['0x0000'] })
-    }
-  }
-  if (items.length > 0) {
-    try {
-      await api.readAttrBatch(items)
-    } catch (e: any) {
-      logEvent('Batch read_attr failed: ' + e.message)
-    }
-  }
-}
+/* The legacy attribute polling (readAttrBatch over ZCL reads) is gone:
+ * Zigbee2MQTT has no raw reads and pushes full state on every change, which
+ * arrives as state_change events over SSE. */
 
 export function useHubStore() {
   return {
@@ -638,11 +565,10 @@ export function useHubStore() {
     refreshPorts,
     restoreConnection,
     stopSSE,
-    loadPanels,
-    seedPanelOutputs,
-    reorderPanels,
-    pollDevices,
-    addPendingCommand,
+  loadPanels,
+  seedPanelOutputs,
+  reorderPanels,
+  addPendingCommand,
     removePendingCommand,
     clearPendingCommands,
   }

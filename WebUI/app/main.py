@@ -110,10 +110,13 @@ def create_app() -> FastAPI:
         hub_service = HubService(event_bus=event_bus, state_manager=device_state_manager)
         app.state.hub_service = hub_service
 
-        # Group manager (CRUD + ZCL membership sync over the hub link)
+        # Group manager (CRUD + Z2M membership sync over the hub link)
         from app.services.group_manager import GroupManager
 
         app.state.group_manager = GroupManager(hub_service)
+        async with async_session() as db:
+            await app.state.group_manager.load_names(db)
+        hub_service.set_group_name_resolver(app.state.group_manager.get_group_name)
 
         # Node registry (populated once at startup)
         from app.services.node_registry import create_node_registry
@@ -182,10 +185,15 @@ def create_app() -> FastAPI:
                 setting = result.scalar_one_or_none()
                 return setting.value if setting else None
 
-        # Auto-connect to configured port if set (inside Uvicorn loop)
+        # Auto-connect to the broker (inside Uvicorn loop). A stale COM-port
+        # value from the serial era is ignored in favour of the default URL.
         port_to_connect = settings_obj.auto_connect_port
         if not port_to_connect:
-            port_to_connect = await _get_last_port()
+            last = await _get_last_port()
+            if last and last.startswith("mqtt"):
+                port_to_connect = last
+        if not port_to_connect:
+            port_to_connect = settings_obj.z2m_mqtt_server
         if port_to_connect:
             logger.info("auto_connecting_to_port", port=port_to_connect)
             try:
@@ -202,7 +210,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="ZigbeeHUB WebUI",
-        description="Web interface for ZigbeeHUB over USB Serial",
+        description="Web interface for ZigbeeHUB over MQTT (Zigbee2MQTT)",
         version="0.1.0",
         lifespan=lifespan,
     )

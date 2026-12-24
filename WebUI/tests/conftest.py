@@ -7,6 +7,8 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 # and the admin bootstrap reads settings.admin_password at startup.
 TEST_ADMIN_PASSWORD = "test-admin-pass-123"
 os.environ["ADMIN_PASSWORD"] = TEST_ADMIN_PASSWORD
+# Empty broker URL disables the lifespan auto-connect in tests (no broker here).
+os.environ["Z2M_MQTT_SERVER"] = ""
 
 import asyncio
 
