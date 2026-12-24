@@ -85,14 +85,22 @@ async def test_bridge_devices_emits_device_list():
                 "ieee_address": "0xaa",
                 "friendly_name": "plug",
                 "network_address": "0x1234",
+                "type": "Router",
                 "endpoints": {"1": {"clusters": {"input": ["genOnOff"]}}},
-            }
+            },
+            {
+                # The coordinator entry must never reach the UI device list.
+                "ieee_address": "0xbb",
+                "friendly_name": "Coordinator",
+                "type": "Coordinator",
+            },
         ]
     )
     client._handle_bridge_devices(payload)
     assert received[0]["evt"] == "device_list"
-    assert received[0]["devices"][0]["ieee_addr"] == "0xaa"
+    assert [d["ieee_addr"] for d in received[0]["devices"]] == ["0xaa"]
     assert client.get_friendly_name("0xaa") == "plug"
+    assert client.get_friendly_name("0xbb") is None
 
 
 async def test_device_state_emits_state_change():

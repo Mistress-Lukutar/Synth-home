@@ -282,6 +282,11 @@ class Z2mClient:
             name = str(raw.get("friendly_name", ieee))
             if not ieee:
                 continue
+            # The coordinator itself appears in bridge/devices (type
+            # "Coordinator"); it is not a controllable device and Z2M
+            # refuses to remove it, so it must never enter the UI list.
+            if str(raw.get("type", "")) == "Coordinator":
+                continue
             self._name_to_ieee[name] = ieee
             self._ieee_to_name[ieee] = name
             mapped.append(

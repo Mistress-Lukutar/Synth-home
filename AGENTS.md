@@ -25,9 +25,16 @@ ZigbeeHUB/
 - **Coordinator:** ESP32-C6 running esp-coordinator (ZBOSS NCP firmware,
   flashed as a single factory image at offset `0x0`).
 - **Broker:** Mosquitto (`127.0.0.1:1883`, anonymous, systemd `mosquitto`).
-- **Zigbee2MQTT:** `~/zigbee2mqtt` (git clone + pnpm build), systemd service
-  `zigbee2mqtt.service`, `serial.adapter: zboss`, port `/dev/ttyACM0`.
-  Its frontend is DISABLED — the WebUI owns port 8080.
+- **Zigbee2MQTT:** code in `~/zigbee2mqtt` (git clone + pnpm build), systemd
+  service `zigbee2mqtt.service`, `serial.adapter: zboss`, port `/dev/ttyACM0`.
+  **Config and data live in `~/.z2m/`** (`cli.js` sets `ZIGBEE2MQTT_DATA`),
+  NOT in the repo's `data/` directory. The Z2M frontend runs on port 8080;
+  the WebUI listens on 8012 (`.env`), so they coexist.
+  `availability.enabled: true` is set — the availability extension pings
+  stale devices and publishes `<name>/availability` (`{"state": online|offline}`),
+  which the WebUI maps to liveness. The coordinator itself appears in
+  `bridge/devices` as `type: Coordinator` and is filtered out of the WebUI
+  device list (it is not a removable device).
 - **WebUI transport:** `WebUI/app/services/z2m_client.py` (aiomqtt) —
   subscribes to `zigbee2mqtt/#` and re-emits the legacy event vocabulary
   (`device_list`, `state_change`, `ping_result`, `device_joined/left`) that
@@ -83,8 +90,9 @@ ESP32-C6 controller on `/dev/ttyACM0`).
   - `sudo -n systemctl restart zigbeehub-webui.service` — force UI restart;
   - `journalctl -u zigbeehub-webui.service -u zigbee2mqtt.service -u zigbeehub-deploy.service -n 50`
     — inspect deploy/Z2M logs;
-  - Z2M config: `~/zigbee2mqtt/data/configuration.yaml`, then
-    `sudo systemctl restart zigbee2mqtt`.
+  - Z2M config: `~/.z2m/configuration.yaml` (set by `cli.js` via
+    `ZIGBEE2MQTT_DATA`; the repo-adjacent `zigbee2mqtt/data/` is NOT read),
+    then `sudo systemctl restart zigbee2mqtt`.
 - **sudoers:** `lukutar` has NOPASSWD rights for
   `/bin/systemctl {stop,start,restart} zigbeehub-webui.service`
   (`/etc/sudoers.d/`).
