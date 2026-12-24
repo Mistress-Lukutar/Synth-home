@@ -147,6 +147,22 @@ export interface CustomWidgetManifest {
   outputs: { name: string; label: string; type: string }[]
   params: Record<string, any>[]
 }
+// Groups
+export interface GroupInfo {
+  id: number
+  name: string
+  address: number
+  description?: string | null
+  members: string[]
+  sync?: { synced: string[]; failed: Record<string, string> }
+}
+export const listGroups = () => api<GroupInfo[]>('/api/groups')
+export const createGroup = (payload: { name: string; address?: number | null; description?: string | null; members?: string[] }) =>
+  api<GroupInfo>('/api/groups', { method: 'POST', body: JSON.stringify(payload) })
+export const updateGroup = (id: number, payload: { name?: string; address?: number | null; description?: string | null; members?: string[] }) =>
+  api<GroupInfo>(`/api/groups/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+export const deleteGroup = (id: number) => api<{ success: boolean }>(`/api/groups/${id}`, { method: 'DELETE' })
+
 export const listCustomWidgets = () => api<CustomWidgetManifest[]>('/api/custom_widgets')
 export const deleteCustomWidget = (id: string) =>
   api<{ success: boolean }>(`/api/custom_widgets/${encodeURIComponent(id)}`, { method: 'DELETE' })

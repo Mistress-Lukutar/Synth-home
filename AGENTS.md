@@ -219,6 +219,27 @@ EP1's On/Off tracks and drives the real relay. The device card therefore
 offers the On/Off toggle on EP1 only for devices that also expose an Analog
 Input EP (cluster 12, the power meter). Plain lamps keep per-EP toggles.
 
+## Zigbee Groups
+
+Groups let one command control several devices (groupcast). Membership is
+mirrored into the lamps with ZCL Groups cluster (0x0004) commands.
+
+- **Storage / API:** `groups` + `group_members` tables (migration
+  `b7f0c31a9d42`), `app/services/group_manager.py` CRUD with best-effort
+  membership sync (Add Group 0x00 / Remove Group 0x04 per changed member,
+  per-ieee failures reported in the `sync` field of the response). Router
+  `/api/groups` (GET/POST/PATCH/DELETE). UI: Groups panel in the Devices tab.
+- **Firmware:** serial commands `on/off/toggle/level/color/color_ct` accept an
+  optional `group` field → one frame to the 16-bit group address (APS addr mode
+  `ESP_ZB_APS_ADDR_MODE_16_GROUP_ENDP_NOT_PRESENT`, no device lookup, no command
+  tracking — members do not answer a groupcast). Raw `zcl_cmd` (ieee, endpoint,
+  cluster, cmd_id, payload_hex) drives membership sync; acks only report stack
+  acceptance.
+- **Graph:** `group_picker` node (category `group`, green `device`-typed port
+  carrying `{"group": <id>}`) feeds the set nodes; `device_set_*` executors
+  groupcast when the target is a group, unicast otherwise. Read/telemetry nodes
+  stay device-only (a groupcast returns no per-device state).
+
 ## Telemetry Panels, Charts and Triggers
 
 Device telemetry (see "Xiaomi Private Cluster" above plus metering clusters)

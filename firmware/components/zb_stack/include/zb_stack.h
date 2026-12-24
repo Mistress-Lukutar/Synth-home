@@ -55,6 +55,15 @@ esp_err_t zb_stack_send_zcl_cmd(uint16_t short_addr,
                                 const uint8_t *payload,
                                 uint8_t  payload_len);
 
+/* Groupcast variant: one frame to a 16-bit group address (APS addr mode
+ * GROUP, endpoint not present). Used for group membership management and
+ * any command the caller wants delivered to every group member. */
+esp_err_t zb_stack_send_zcl_cmd_group(uint16_t group_id,
+                                      uint16_t cluster_id,
+                                      uint8_t  cmd_id,
+                                      const uint8_t *payload,
+                                      uint8_t  payload_len);
+
 uint8_t zb_stack_get_next_seq_num(void);
 
 #ifdef __cplusplus

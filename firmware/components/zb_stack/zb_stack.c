@@ -585,6 +585,44 @@ esp_err_t zb_stack_send_zcl_cmd(uint16_t short_addr,
     return ESP_OK;
 }
 
+esp_err_t zb_stack_send_zcl_cmd_group(uint16_t group_id,
+                                      uint16_t cluster_id,
+                                      uint8_t  cmd_id,
+                                      const uint8_t *payload,
+                                      uint8_t  payload_len)
+{
+    if (!esp_zb_bdb_dev_joined()) {
+        ESP_LOGW(TAG, "Device not joined to a network");
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    esp_zb_zcl_custom_cluster_cmd_req_t req = {0};
+    req.zcl_basic_cmd.dst_addr_u.addr_short = group_id;
+    req.zcl_basic_cmd.dst_endpoint = 0;
+    req.zcl_basic_cmd.src_endpoint = ZB_STACK_ENDPOINT;
+    req.address_mode = ESP_ZB_APS_ADDR_MODE_16_GROUP_ENDP_NOT_PRESENT;
+    req.cluster_id = cluster_id;
+    req.profile_id = ESP_ZB_AF_HA_PROFILE_ID;
+    req.direction = ESP_ZB_ZCL_CMD_DIRECTION_TO_SRV;
+    req.custom_cmd_id = cmd_id;
+    req.data.type = ESP_ZB_ZCL_ATTR_TYPE_SET;
+    req.data.size = payload_len;
+    req.data.value = (void *)payload;
+
+    if (!esp_zb_lock_acquire(pdMS_TO_TICKS(1000))) {
+        ESP_LOGE(TAG, "Failed to acquire Zigbee lock for ZCL group cmd");
+        return ESP_ERR_TIMEOUT;
+    }
+    uint8_t status = esp_zb_zcl_custom_cluster_cmd_req(&req);
+    esp_zb_lock_release();
+    if (status == 0xFF) {
+        ESP_LOGE(TAG, "Failed to send ZCL group cmd");
+        return ESP_FAIL;
+    }
+
+    return ESP_OK;
+}
+
 static uint8_t s_seq_num = 0;
 static portMUX_TYPE s_seq_mux = portMUX_INITIALIZER_UNLOCKED;
 uint8_t zb_stack_get_next_seq_num(void)

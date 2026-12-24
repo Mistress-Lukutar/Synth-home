@@ -176,6 +176,32 @@ class HubService:
         )
         return {"correlation_id": correlation_id, "status": "pending"}
 
+    async def send_group_command(
+        self, group_id: int, action: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Groupcast a command to a Zigbee group address.
+
+        One frame reaches every member; no per-device FIFO and no pending
+        command are registered because members do not report groupcast
+        results (state arrives later via regular reports/polling).
+        """
+        if not self.is_connected():
+            raise HubConnectionError()
+        return await self._client.send_group_command(group_id, action, params)
+
+    async def send_zcl_cmd(
+        self,
+        ieee: str,
+        endpoint: int | None,
+        cluster: str,
+        cmd_id: int,
+        payload_hex: str = "",
+    ) -> dict[str, Any]:
+        """Raw ZCL command to one device (group membership management)."""
+        if not self.is_connected():
+            raise HubConnectionError()
+        return await self._client.send_zcl_cmd(ieee, endpoint, cluster, cmd_id, payload_hex)
+
     async def _device_worker(self, ieee: str) -> None:
         """Consume one device's command FIFO in order, with retries."""
         queue = self._device_queues.get(ieee)

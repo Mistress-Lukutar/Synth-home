@@ -45,6 +45,27 @@ esp_err_t zb_cluster_send_color_ct(uint64_t ieee, uint16_t mireds,
                                    uint16_t transition, const char *corr_id,
                                    uint8_t ep_id);
 
+/* Groupcast variants: a single frame to a 16-bit group address. Members do
+ * not answer a groupcast, so no command tracking is registered. */
+esp_err_t zb_cluster_send_on_off_group(uint16_t group_id, uint8_t cmd_id,
+                                       const char *corr_id);
+
+esp_err_t zb_cluster_send_level_group(uint16_t group_id, uint8_t level,
+                                      uint16_t transition, const char *corr_id,
+                                      bool with_on_off);
+
+esp_err_t zb_cluster_send_color_hs_group(uint16_t group_id, uint8_t hue,
+                                         uint8_t sat, uint16_t transition,
+                                         const char *corr_id);
+
+esp_err_t zb_cluster_send_color_xy_group(uint16_t group_id, uint16_t x,
+                                         uint16_t y, uint16_t transition,
+                                         const char *corr_id);
+
+esp_err_t zb_cluster_send_color_ct_group(uint16_t group_id, uint16_t mireds,
+                                         uint16_t transition,
+                                         const char *corr_id);
+
 esp_err_t zb_cluster_read_attr(uint64_t ieee, uint8_t ep_id,
                                uint16_t cluster_id, uint16_t attr_id,
                                const char *corr_id);

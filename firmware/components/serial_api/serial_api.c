@@ -347,6 +347,109 @@ static void handle_color_ct(const char *ieee_str, uint16_t mireds,
 	ack_cmd("color_ct_ack", ieee_str, err, corr_id);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Groupcast handlers: an optional "group" field on on/off/toggle/level/     */
+/* color/color_ct routes the command to a 16-bit group address. Members do   */
+/* not answer a groupcast, so the ack only reports stack acceptance.         */
+/* -------------------------------------------------------------------------- */
+
+static void group_label(char *buf, size_t len, uint16_t group_id)
+{
+	snprintf(buf, len, "group:%u", group_id);
+}
+
+static void handle_on_off_group(uint16_t group_id, uint8_t cmd_id,
+				const char *corr_id)
+{
+	char lbl[32];
+	group_label(lbl, sizeof(lbl), group_id);
+	const char *evt = "toggle_ack";
+	if (cmd_id == ZB_CMD_ON_OFF_ON) {
+		evt = "on_ack";
+	} else if (cmd_id == ZB_CMD_ON_OFF_OFF) {
+		evt = "off_ack";
+	}
+	esp_err_t err = zb_cluster_send_on_off_group(group_id, cmd_id, corr_id);
+	ack_cmd(evt, lbl, err, corr_id);
+}
+
+static void handle_level_group(uint16_t group_id, uint8_t level,
+			       uint16_t transition, bool with_on_off,
+			       const char *corr_id)
+{
+	char lbl[32];
+	group_label(lbl, sizeof(lbl), group_id);
+	esp_err_t err = zb_cluster_send_level_group(group_id, level, transition,
+						    corr_id, with_on_off);
+	ack_cmd("level_ack", lbl, err, corr_id);
+}
+
+static void handle_color_group(uint16_t group_id, const char *hex,
+			       const char *mode, uint16_t transition,
+			       const char *corr_id)
+{
+	char lbl[32];
+	group_label(lbl, sizeof(lbl), group_id);
+	uint8_t r, g, b;
+	if (!color_utils_hex_to_rgb(hex, &r, &g, &b)) {
+		ack_cmd("color_ack", lbl, ESP_ERR_INVALID_ARG, corr_id);
+		return;
+	}
+	esp_err_t err = ESP_ERR_INVALID_ARG;
+	if (mode && strcmp(mode, "hs") == 0) {
+		uint8_t h, s;
+		color_utils_rgb_to_hsv(r, g, b, &h, &s);
+		err = zb_cluster_send_color_hs_group(group_id, h, s, transition, corr_id);
+	} else if (mode && strcmp(mode, "xy") == 0) {
+		uint16_t x, y;
+		color_utils_rgb_to_xy(r, g, b, &x, &y);
+		err = zb_cluster_send_color_xy_group(group_id, x, y, transition, corr_id);
+	}
+	ack_cmd("color_ack", lbl, err, corr_id);
+}
+
+static void handle_color_ct_group(uint16_t group_id, uint16_t mireds,
+				  uint16_t transition, const char *corr_id)
+{
+	char lbl[32];
+	group_label(lbl, sizeof(lbl), group_id);
+	esp_err_t err = zb_cluster_send_color_ct_group(group_id, mireds, transition, corr_id);
+	ack_cmd("color_ct_ack", lbl, err, corr_id);
+}
+
+/* Raw ZCL command to one device, used for group membership management
+ * (Add/Remove Group on cluster 0x0004). payload_hex is an even-length hex
+ * string, empty or absent means no payload. */
+static void handle_zcl_cmd(const char *ieee_str, uint8_t ep_id,
+			   const char *cluster_str, int cmd_id,
+			   const char *payload_hex, const char *corr_id)
+{
+	uint64_t ieee = parse_ieee(ieee_str);
+	const zb_device_record_t *dev = zb_device_mgr_get(ieee);
+	if (!dev) {
+		ack_cmd("zcl_cmd_ack", ieee_str, ESP_ERR_NOT_FOUND, corr_id);
+		return;
+	}
+	uint16_t cluster_id = (uint16_t)strtoul(cluster_str, NULL, 0);
+	uint8_t payload[64];
+	uint8_t plen = 0;
+	if (payload_hex && payload_hex[0] != '\0') {
+		size_t hlen = strlen(payload_hex);
+		if (hlen > sizeof(payload) * 2 || (hlen % 2) != 0) {
+			ack_cmd("zcl_cmd_ack", ieee_str, ESP_ERR_INVALID_ARG, corr_id);
+			return;
+		}
+		for (size_t i = 0; i < hlen; i += 2) {
+			char byte[3] = {payload_hex[i], payload_hex[i + 1], 0};
+			payload[plen++] = (uint8_t)strtol(byte, NULL, 16);
+		}
+	}
+	esp_err_t err = zb_stack_send_zcl_cmd(dev->network_addr, ep_id, cluster_id,
+					      (uint8_t)cmd_id,
+					      plen ? payload : NULL, plen);
+	ack_cmd("zcl_cmd_ack", ieee_str, err, corr_id);
+}
+
 static void handle_read_attr(const char *ieee_str, uint8_t ep_id,
                              const char *cluster_str, const char *attr_str,
                              const char *corr_id)
@@ -461,22 +564,37 @@ static void dispatch_command(cJSON *root)
 	if (strcmp(cmd_str, "list") == 0) {
 		handle_list();
 	} else if (strcmp(cmd_str, "on") == 0) {
+		cJSON *grp = cJSON_GetObjectItem(root, "group");
 		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");
-		if (cJSON_IsString(ieee)) handle_on(ieee->valuestring, ep_id, corr_id);
+		if (cJSON_IsNumber(grp)) handle_on_off_group((uint16_t)grp->valuedouble, ZB_CMD_ON_OFF_ON, corr_id);
+		else if (cJSON_IsString(ieee)) handle_on(ieee->valuestring, ep_id, corr_id);
 		else ack_missing_field("on_ack", NULL, corr_id, "ieee");
 	} else if (strcmp(cmd_str, "off") == 0) {
+		cJSON *grp = cJSON_GetObjectItem(root, "group");
 		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");
-		if (cJSON_IsString(ieee)) handle_off(ieee->valuestring, ep_id, corr_id);
+		if (cJSON_IsNumber(grp)) handle_on_off_group((uint16_t)grp->valuedouble, ZB_CMD_ON_OFF_OFF, corr_id);
+		else if (cJSON_IsString(ieee)) handle_off(ieee->valuestring, ep_id, corr_id);
 		else ack_missing_field("off_ack", NULL, corr_id, "ieee");
 	} else if (strcmp(cmd_str, "toggle") == 0) {
+		cJSON *grp = cJSON_GetObjectItem(root, "group");
 		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");
-		if (cJSON_IsString(ieee)) handle_toggle(ieee->valuestring, ep_id, corr_id);
+		if (cJSON_IsNumber(grp)) handle_on_off_group((uint16_t)grp->valuedouble, ZB_CMD_ON_OFF_TOGGLE, corr_id);
+		else if (cJSON_IsString(ieee)) handle_toggle(ieee->valuestring, ep_id, corr_id);
 		else ack_missing_field("toggle_ack", NULL, corr_id, "ieee");
 	} else if (strcmp(cmd_str, "level") == 0) {
+		cJSON *grp = cJSON_GetObjectItem(root, "group");
 		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");
 		cJSON *lvl = cJSON_GetObjectItem(root, "level");
 		cJSON *woo = cJSON_GetObjectItem(root, "with_on_off");
-		if (cJSON_IsString(ieee) && cJSON_IsNumber(lvl)) {
+		if (cJSON_IsNumber(grp)) {
+			if (cJSON_IsNumber(lvl)) {
+				handle_level_group((uint16_t)grp->valuedouble,
+						   (uint8_t)lvl->valuedouble, transition,
+						   cJSON_IsTrue(woo), corr_id);
+			} else {
+				ack_missing_field("level_ack", NULL, corr_id, "level");
+			}
+		} else if (cJSON_IsString(ieee) && cJSON_IsNumber(lvl)) {
 			handle_level(ieee->valuestring, (uint8_t)lvl->valuedouble,
 				     transition, ep_id, cJSON_IsTrue(woo), corr_id);
 		} else {
@@ -485,10 +603,20 @@ static void dispatch_command(cJSON *root)
 					  corr_id, "level");
 		}
 	} else if (strcmp(cmd_str, "color") == 0) {
+		cJSON *grp = cJSON_GetObjectItem(root, "group");
 		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");
 		cJSON *hex = cJSON_GetObjectItem(root, "hex");
 		cJSON *mode = cJSON_GetObjectItem(root, "mode");
-		if (cJSON_IsString(ieee) && cJSON_IsString(hex) && cJSON_IsString(mode)) {
+		if (cJSON_IsNumber(grp)) {
+			if (cJSON_IsString(hex) && cJSON_IsString(mode)) {
+				handle_color_group((uint16_t)grp->valuedouble,
+						   hex->valuestring, mode->valuestring,
+						   transition, corr_id);
+			} else {
+				ack_missing_field("color_ack", NULL, corr_id,
+						  cJSON_IsString(hex) ? "mode" : "hex");
+			}
+		} else if (cJSON_IsString(ieee) && cJSON_IsString(hex) && cJSON_IsString(mode)) {
 			handle_color(ieee->valuestring, hex->valuestring,
 				     mode->valuestring, transition, ep_id, corr_id);
 		} else {
@@ -497,15 +625,39 @@ static void dispatch_command(cJSON *root)
 					  corr_id, cJSON_IsString(hex) ? "mode" : "hex");
 		}
 	} else if (strcmp(cmd_str, "color_ct") == 0) {
+		cJSON *grp = cJSON_GetObjectItem(root, "group");
 		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");
 		cJSON *ct = cJSON_GetObjectItem(root, "ct");
-		if (cJSON_IsString(ieee) && cJSON_IsNumber(ct)) {
+		if (cJSON_IsNumber(grp)) {
+			if (cJSON_IsNumber(ct)) {
+				handle_color_ct_group((uint16_t)grp->valuedouble,
+						      (uint16_t)ct->valuedouble,
+						      transition, corr_id);
+			} else {
+				ack_missing_field("color_ct_ack", NULL, corr_id, "ct");
+			}
+		} else if (cJSON_IsString(ieee) && cJSON_IsNumber(ct)) {
 			handle_color_ct(ieee->valuestring,
 					(uint16_t)ct->valuedouble, transition, ep_id, corr_id);
 		} else {
 			ack_missing_field("color_ct_ack",
 					  cJSON_IsString(ieee) ? ieee->valuestring : NULL,
 					  corr_id, "ct");
+		}
+	} else if (strcmp(cmd_str, "zcl_cmd") == 0) {
+		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");
+		cJSON *cluster = cJSON_GetObjectItem(root, "cluster");
+		cJSON *cmd_item = cJSON_GetObjectItem(root, "cmd_id");
+		cJSON *payload = cJSON_GetObjectItem(root, "payload_hex");
+		if (cJSON_IsString(ieee) && cJSON_IsString(cluster) &&
+		    cJSON_IsNumber(cmd_item)) {
+			handle_zcl_cmd(ieee->valuestring, ep_id, cluster->valuestring,
+				       (int)cmd_item->valuedouble,
+				       cJSON_IsString(payload) ? payload->valuestring : NULL,
+				       corr_id);
+		} else {
+			ack_missing_field("zcl_cmd_ack", NULL, corr_id,
+					  "ieee/cluster/cmd_id");
 		}
 	} else if (strcmp(cmd_str, "read_attr") == 0) {
 		cJSON *ieee = cJSON_GetObjectItem(root, "ieee");

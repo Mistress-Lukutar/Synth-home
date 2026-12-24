@@ -28,6 +28,7 @@ class NodeConfigField(BaseModel):
         "color",
         "textarea",
         "device_select",
+        "group_select",
         "range",
         "time",
     ] = "text"

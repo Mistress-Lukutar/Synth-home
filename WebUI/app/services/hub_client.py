@@ -227,6 +227,48 @@ class HubClient:
         await self.send_raw(payload)
         return {"correlation_id": correlation_id, "status": "pending"}
 
+    async def send_zcl_cmd(
+        self,
+        ieee: str,
+        endpoint: int | None,
+        cluster: str,
+        cmd_id: int,
+        payload_hex: str = "",
+    ) -> dict[str, Any]:
+        """Send a raw ZCL command to one device (group membership management)."""
+        import uuid
+
+        correlation_id = f"corr-{uuid.uuid4().hex[:12]}"
+        payload: dict[str, Any] = {
+            "cmd": "zcl_cmd",
+            "ieee": ieee,
+            "cluster": cluster,
+            "cmd_id": cmd_id,
+            "payload_hex": payload_hex,
+            "correlation_id": correlation_id,
+        }
+        if endpoint:
+            payload["endpoint"] = endpoint
+        await self.send_raw(payload)
+        return {"correlation_id": correlation_id, "status": "pending"}
+
+    async def send_group_command(
+        self, group_id: int, action: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Send a command to a Zigbee group address (one groupcast frame)."""
+        import uuid
+
+        correlation_id = f"corr-{uuid.uuid4().hex[:12]}"
+        payload: dict[str, Any] = {
+            "cmd": action,
+            "group": group_id,
+            "correlation_id": correlation_id,
+        }
+        if params:
+            payload.update(params)
+        await self.send_raw(payload)
+        return {"correlation_id": correlation_id, "status": "pending"}
+
     async def read_attr(
         self, ieee: str, endpoint: int | None, cluster: str, attribute: str
     ) -> dict[str, Any]:

@@ -150,6 +150,23 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
         ),
         NodeTypeMeta(
+            type="group_picker",
+            category="group",
+            label="Group",
+            description="Pick a Zigbee group; feeds group targets into set nodes.",
+            outputs=[
+                NodePortMeta(name="group", label="Group", type="device"),
+            ],
+            config_fields=[
+                NodeConfigField(
+                    name="group",
+                    label="Group",
+                    type="group_select",
+                    required=True,
+                ),
+            ],
+        ),
+        NodeTypeMeta(
             type="device_set_on_off",
             category="device",
             label="Set On/Off",

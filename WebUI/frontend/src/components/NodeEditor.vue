@@ -21,10 +21,11 @@
             @update-nodes="onUpdateNodes"
             @update-connections="onUpdateConnections"
             @select-nodes="selectedNodeIds = $event"
-            @update-node-data="onUpdateNodeData"
-            @gesture-begin="onGestureBegin"
-            @gesture-end="onGestureEnd"
-          />
+          @update-node-data="onUpdateNodeData"
+          @gesture-begin="onGestureBegin"
+          @gesture-end="onGestureEnd"
+          :groups="groups"
+        />
         </div>
 
       </div>
@@ -66,17 +67,21 @@ const registry = ref<Record<string, any[]>>({})
 const nodes = ref<GraphNode[]>([])
 const connections = ref<GraphConnection[]>([])
 const selectedNodeIds = ref<string[]>([])
+/** Groups for the group_select overlay field on group_picker nodes. */
+const groups = ref<{ id: number; name?: string }[]>([])
 const store = useHubStore()
 
 onMounted(async () => {
   try {
-    const [reg, gr] = await Promise.all([
+    const [reg, gr, grps] = await Promise.all([
       api.getNodeRegistry(),
       api.getGraph(props.panelId),
+      api.listGroups().catch(() => []),
     ])
     registry.value = reg
     nodes.value = gr.nodes || []
     connections.value = gr.connections || []
+    groups.value = grps || []
   } catch (e: any) {
     console.error('Failed to load editor data:', e)
   }

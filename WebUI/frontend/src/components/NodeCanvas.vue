@@ -36,6 +36,18 @@
           {{ dev.name || dev.ieee }}
         </option>
       </select>
+      <select
+        v-else-if="editingField.type === 'group_select'"
+        v-model="editingField.value"
+        class="overlay-select"
+        @blur="commitEditing"
+        @change="commitEditing"
+      >
+        <option value="">— Select group —</option>
+        <option v-for="g in groups" :key="g.id" :value="String(g.id)">
+          {{ g.name || `Group ${g.address}` }}
+        </option>
+      </select>
       <input
         v-else-if="editingField.type === 'number'"
         v-model.number="editingField.value"
@@ -134,6 +146,7 @@ const props = defineProps<{
   registry: Record<string, NodeTypeMeta[]>
   selectedNodeIds?: string[]
   devices?: DeviceInfo[]
+  groups?: { id: number; name?: string }[]
 }>()
 
 const emit = defineEmits<{
@@ -254,6 +267,7 @@ function getCategoryColor(category: string): string {
     logic: '#ffff55',
     trigger: '#aa88ff',
     custom: '#ff77aa',
+    group: '#00ffcc',
   }
   return map[category] || '#666'
 }

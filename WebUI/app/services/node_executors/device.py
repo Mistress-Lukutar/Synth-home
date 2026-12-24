@@ -28,6 +28,31 @@ def _resolve_device_state(ctx: ExecutionContext | None, node, inputs: dict) -> d
     return dev.get("state", {}).get(str(endpoint), {}) if dev else {}
 
 
+def _resolve_target(device):
+    """Split a graph target into (ieee, group_id).
+
+    A group reference arrives as ``{"group": <id>}`` on the green device port
+    (from group_picker) or as the string ``"group:<id>"``; it wins over an
+    ieee so set nodes can groupcast instead of unicasting.
+    """
+    if isinstance(device, dict):
+        gid = device.get("group")
+        if gid is not None:
+            try:
+                return None, int(gid)
+            except (TypeError, ValueError):
+                return None, None
+        return device.get("ieee"), None
+    if isinstance(device, str):
+        if device.startswith("group:"):
+            try:
+                return None, int(device.split(":", 1)[1])
+            except ValueError:
+                return None, None
+        return device or None, None
+    return None, None
+
+
 def _get_ieee_and_endpoint(device, node_data):
     ieee = ""
     endpoint = 1
@@ -51,6 +76,20 @@ class DevicePickerExecutor(NodeExecutor):
 
 
 @register_executor
+class GroupPickerExecutor(NodeExecutor):
+    node_type = "group_picker"
+
+    async def execute(self, ctx, node, inputs):
+        gid = (node.data or {}).get("group")
+        if gid is None:
+            return {}
+        try:
+            return {"group": {"group": int(gid), "name": ""}}
+        except (TypeError, ValueError):
+            return {}
+
+
+@register_executor
 class DeviceSetOnOffExecutor(NodeExecutor):
     node_type = "device_set_on_off"
 
@@ -62,16 +101,20 @@ class DeviceSetOnOffExecutor(NodeExecutor):
             return {"device": device, "ack": False}
         if not device or state is None:
             return {"device": device, "ack": False}
-        ieee = device.get("ieee") if isinstance(device, dict) else device
-        if not ieee:
+        ieee, group_id = _resolve_target(device)
+        if not ieee and group_id is None:
             return {"device": device, "ack": False}
+        target = ieee if ieee else f"group:{group_id}"
         if ctx.hub_service is None or not ctx.hub_service.is_connected():
-            logger.warning("device_set_on_off_no_hub", ieee=ieee)
+            logger.warning("device_set_on_off_no_hub", ieee=target)
             return {"device": device, "ack": False}
         action = DeviceCommand.ON if state else DeviceCommand.OFF
         try:
-            result = await ctx.hub_service.send_command(ieee, action)
-            logger.info("device_set_on_off_executed", ieee=ieee, action=action)
+            if group_id is not None:
+                result = await ctx.hub_service.send_group_command(group_id, action)
+            else:
+                result = await ctx.hub_service.send_command(ieee, action)
+            logger.info("device_set_on_off_executed", ieee=target, action=action)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
         except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
             logger.warning("device_set_on_off_failed", ieee=ieee, error=str(exc))
@@ -95,11 +138,12 @@ class DeviceSetColorExecutor(NodeExecutor):
             color = node.data.get("color", "#ffffff")
         if not color:
             return {"device": device, "ack": False}
-        ieee = device.get("ieee") if isinstance(device, dict) else device
-        if not ieee:
+        ieee, group_id = _resolve_target(device)
+        if not ieee and group_id is None:
             return {"device": device, "ack": False}
+        target = ieee if ieee else f"group:{group_id}"
         if ctx.hub_service is None or not ctx.hub_service.is_connected():
-            logger.warning("device_set_color_no_hub", ieee=ieee)
+            logger.warning("device_set_color_no_hub", ieee=target)
             return {"device": device, "ack": False}
 
         endpoint = 1
@@ -109,10 +153,15 @@ class DeviceSetColorExecutor(NodeExecutor):
             except (TypeError, ValueError):
                 endpoint = 1
 
-        params: dict = {"hex": color, "mode": "xy", "endpoint": endpoint}
+        params: dict = {"hex": color, "mode": "xy"}
+        if group_id is None:
+            params["endpoint"] = endpoint
         try:
-            result = await ctx.hub_service.send_command(ieee, DeviceCommand.COLOR, params)
-            logger.info("device_set_color_executed", ieee=ieee, color=color, endpoint=endpoint)
+            if group_id is not None:
+                result = await ctx.hub_service.send_group_command(group_id, DeviceCommand.COLOR, params)
+            else:
+                result = await ctx.hub_service.send_command(ieee, DeviceCommand.COLOR, params)
+            logger.info("device_set_color_executed", ieee=target, color=color)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
         except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
             logger.warning("device_set_color_failed", ieee=ieee, error=str(exc))
@@ -135,11 +184,12 @@ class DeviceSetLevelExecutor(NodeExecutor):
             level = node.data.get("level", 128)
         if level is None:
             return {"device": device, "ack": False}
-        ieee = device.get("ieee") if isinstance(device, dict) else device
-        if not ieee:
+        ieee, group_id = _resolve_target(device)
+        if not ieee and group_id is None:
             return {"device": device, "ack": False}
+        target = ieee if ieee else f"group:{group_id}"
         if ctx.hub_service is None or not ctx.hub_service.is_connected():
-            logger.warning("device_set_level_no_hub", ieee=ieee)
+            logger.warning("device_set_level_no_hub", ieee=target)
             return {"device": device, "ack": False}
 
         endpoint = 1
@@ -149,11 +199,19 @@ class DeviceSetLevelExecutor(NodeExecutor):
             except (TypeError, ValueError):
                 endpoint = 1
 
+        level_params: dict = {"level": int(level)}
+        if group_id is None:
+            level_params["endpoint"] = endpoint
         try:
-            result = await ctx.hub_service.send_command(
-                ieee, DeviceCommand.LEVEL, {"level": int(level), "endpoint": endpoint}
-            )
-            logger.info("device_set_level_executed", ieee=ieee, level=level, endpoint=endpoint)
+            if group_id is not None:
+                result = await ctx.hub_service.send_group_command(
+                    group_id, DeviceCommand.LEVEL, level_params
+                )
+            else:
+                result = await ctx.hub_service.send_command(
+                    ieee, DeviceCommand.LEVEL, level_params
+                )
+            logger.info("device_set_level_executed", ieee=target, level=level)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
         except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
             logger.warning("device_set_level_failed", ieee=ieee, error=str(exc))
@@ -176,11 +234,12 @@ class DeviceSetColorTemperatureExecutor(NodeExecutor):
             ct = node.data.get("ct", 300)
         if ct is None:
             return {"device": device, "ack": False}
-        ieee = device.get("ieee") if isinstance(device, dict) else device
-        if not ieee:
+        ieee, group_id = _resolve_target(device)
+        if not ieee and group_id is None:
             return {"device": device, "ack": False}
+        target = ieee if ieee else f"group:{group_id}"
         if ctx.hub_service is None or not ctx.hub_service.is_connected():
-            logger.warning("device_set_ct_no_hub", ieee=ieee)
+            logger.warning("device_set_ct_no_hub", ieee=target)
             return {"device": device, "ack": False}
 
         endpoint = 1
@@ -190,11 +249,19 @@ class DeviceSetColorTemperatureExecutor(NodeExecutor):
             except (TypeError, ValueError):
                 endpoint = 1
 
+        ct_params: dict = {"ct": int(ct)}
+        if group_id is None:
+            ct_params["endpoint"] = endpoint
         try:
-            result = await ctx.hub_service.send_command(
-                ieee, DeviceCommand.COLOR_CT, {"ct": int(ct), "endpoint": endpoint}
-            )
-            logger.info("device_set_ct_executed", ieee=ieee, ct=ct, endpoint=endpoint)
+            if group_id is not None:
+                result = await ctx.hub_service.send_group_command(
+                    group_id, DeviceCommand.COLOR_CT, ct_params
+                )
+            else:
+                result = await ctx.hub_service.send_command(
+                    ieee, DeviceCommand.COLOR_CT, ct_params
+                )
+            logger.info("device_set_ct_executed", ieee=target, ct=ct)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
         except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
             logger.warning("device_set_ct_failed", ieee=ieee, error=str(exc))

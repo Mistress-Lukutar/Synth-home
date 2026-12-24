@@ -25,6 +25,7 @@ from app.routers import (
     custom_widgets,
     devices,
     graphs,
+    groups,
     network,
     node_registry,
     panels,
@@ -108,6 +109,11 @@ def create_app() -> FastAPI:
         # Hub service (stateful singleton bound to app lifespan)
         hub_service = HubService(event_bus=event_bus, state_manager=device_state_manager)
         app.state.hub_service = hub_service
+
+        # Group manager (CRUD + ZCL membership sync over the hub link)
+        from app.services.group_manager import GroupManager
+
+        app.state.group_manager = GroupManager(hub_service)
 
         # Node registry (populated once at startup)
         from app.services.node_registry import create_node_registry
@@ -223,6 +229,7 @@ def create_app() -> FastAPI:
     app.include_router(network, dependencies=[Depends(require_auth)])
     app.include_router(panels, dependencies=[Depends(require_auth)])
     app.include_router(graphs, dependencies=[Depends(require_auth)])
+    app.include_router(groups, dependencies=[Depends(require_auth)])
     app.include_router(node_registry, dependencies=[Depends(require_auth)])
     # custom_widgets carries per-route auth: the file route accepts a ?token=
     # query param because the SPA loads design modules via dynamic import().
