@@ -22,6 +22,8 @@
             @update-connections="onUpdateConnections"
             @select-nodes="selectedNodeIds = $event"
             @update-node-data="onUpdateNodeData"
+            @gesture-begin="onGestureBegin"
+            @gesture-end="onGestureEnd"
           />
         </div>
 
@@ -31,7 +33,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import NodePalette from './NodePalette.vue'
 import NodeCanvas from './NodeCanvas.vue'
 import * as api from '../api'
@@ -80,7 +82,73 @@ onMounted(async () => {
   }
 })
 
+/* ---- undo/redo history ----
+ * The editor holds the graph locally until Save, so history is plain
+ * {nodes, connections} snapshots. One undo step per logical operation:
+ * gestures (canvas drag/connect/select-box) open an operation on
+ * gestureBegin and close it on gestureEnd, so a whole drag collapses to a
+ * single step; discrete mutations push a snapshot and close it at the end of
+ * the current task, which also merges multi-emit operations (node delete =
+ * updateNodes + updateConnections, paste) into one step. */
+
+interface GraphSnapshot {
+  nodes: GraphNode[]
+  connections: GraphConnection[]
+}
+
+const past: GraphSnapshot[] = []
+const future: GraphSnapshot[] = []
+const HISTORY_LIMIT = 100
+
+/** True while an undo operation is open (gesture in progress or same task). */
+let opOpen = false
+
+function cloneGraph(): GraphSnapshot {
+  return JSON.parse(JSON.stringify({ nodes: nodes.value, connections: connections.value }))
+}
+
+function beginOp(discrete: boolean): void {
+  if (opOpen) return
+  past.push(cloneGraph())
+  if (past.length > HISTORY_LIMIT) past.shift()
+  future.length = 0
+  opOpen = true
+  if (discrete) {
+    queueMicrotask(() => {
+      opOpen = false
+    })
+  }
+}
+
+function applySnapshot(s: GraphSnapshot): void {
+  nodes.value = JSON.parse(JSON.stringify(s.nodes))
+  connections.value = JSON.parse(JSON.stringify(s.connections))
+}
+
+function undoGraph(): void {
+  const snap = past.pop()
+  if (!snap) return
+  future.push(cloneGraph())
+  applySnapshot(snap)
+}
+
+function redoGraph(): void {
+  const snap = future.pop()
+  if (!snap) return
+  past.push(cloneGraph())
+  applySnapshot(snap)
+}
+
+function onGestureBegin(): void {
+  beginOp(false)
+}
+
+function onGestureEnd(): void {
+  opOpen = false
+}
+
 function addNode(type: string) {
+  beginOp(true)
   const id = `n_${Date.now()}_${Math.floor(Math.random() * 1000)}`
   const canvasCenter = { x: 400, y: 300 }
   nodes.value.push({
@@ -95,19 +163,45 @@ function addNode(type: string) {
 }
 
 function onUpdateNodes(newNodes: GraphNode[]) {
+  beginOp(true)
   nodes.value = newNodes
 }
 
 function onUpdateConnections(newConnections: GraphConnection[]) {
+  beginOp(true)
   connections.value = newConnections
 }
 
 function onUpdateNodeData(nodeId: string, data: Record<string, any>) {
+  beginOp(true)
   const idx = nodes.value.findIndex((n) => n.id === nodeId)
   if (idx >= 0) {
     nodes.value[idx] = { ...nodes.value[idx], data: { ...nodes.value[idx].data, ...data } }
   }
 }
+
+/* ---- undo/redo shortcuts (Ctrl+Z / Ctrl+Y, Ctrl+Shift+Z as redo alias) ---- */
+
+function isTypingTarget(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+}
+
+function onGlobalKeyDown(e: KeyboardEvent): void {
+  if (isTypingTarget(e.target)) return
+  if (!(e.ctrlKey || e.metaKey)) return
+  const k = e.key.toLowerCase()
+  if (k === 'z' && !e.shiftKey) {
+    e.preventDefault()
+    undoGraph()
+  } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+    e.preventDefault()
+    redoGraph()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onGlobalKeyDown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeyDown))
 
 async function save() {
   try {

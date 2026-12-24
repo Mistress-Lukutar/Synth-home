@@ -142,6 +142,10 @@ const emit = defineEmits<{
   (e: 'selectNodes', ids: string[]): void
   (e: 'addNode', type: string, pos: { x: number; y: number }): void
   (e: 'updateNodeData', nodeId: string, data: Record<string, any>): void
+  /** Opened on mousedown of a drag gesture (move/connect/select-box). */
+  (e: 'gestureBegin'): void
+  /** Closed on mouseup, so a whole drag is one undo step. */
+  (e: 'gestureEnd'): void
 }>()
 
 const wrapperRef = ref<HTMLDivElement | null>(null)
@@ -750,6 +754,7 @@ function onMouseDown(e: MouseEvent) {
     if (!portHit.isInput) {
       state.mode = 'dragConnection'
       state.connectFrom = { nodeId: portHit.nodeId, output: portHit.portName }
+      emit('gestureBegin')
       _attachGlobalListeners()
       render()
       return
@@ -764,6 +769,7 @@ function onMouseDown(e: MouseEvent) {
         emit('updateConnections', newConnections)
         state.mode = 'dragConnection'
         state.connectFrom = { nodeId: existing.from.node, output: existing.from.output }
+        emit('gestureBegin')
         _attachGlobalListeners()
         render()
         return
@@ -817,6 +823,7 @@ function onMouseDown(e: MouseEvent) {
 
     state.mode = 'dragNode'
     state.dragNodeId = nodeHit.id
+    emit('gestureBegin')
     const selection = props.selectedNodeIds || []
     const idsToDrag = selection.includes(nodeHit.id) && selection.length > 1
       ? selection
@@ -836,6 +843,7 @@ function onMouseDown(e: MouseEvent) {
     emit('selectNodes', [])
   }
   state.mode = 'selectBox'
+  emit('gestureBegin')
   _attachGlobalListeners()
 }
 
@@ -945,6 +953,7 @@ function onMouseUp(e: MouseEvent) {
     }
   }
 
+  emit('gestureEnd')
   state.mode = 'idle'
   state.dragNodeId = null
   state.dragNodeOrigins = null
