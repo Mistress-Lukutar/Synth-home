@@ -456,6 +456,11 @@ class HubService:
         getter = getattr(self._client, "get_friendly_name", None)
         return getter(ieee) if getter is not None else None
 
+    def device_known_to_z2m(self, ieee: str) -> bool:
+        """True when Zigbee2MQTT still knows the device (delete guard)."""
+        checker = getattr(self._client, "has_device", None)
+        return bool(checker(ieee)) if checker is not None else False
+
     async def group_add(self, name: str, members: list[str]) -> dict[str, Any]:
         """Create/update a Z2M group with the given member friendly names."""
         if not self.is_connected():

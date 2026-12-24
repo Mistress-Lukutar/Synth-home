@@ -165,17 +165,29 @@ async def delete_device(
     import structlog
 
     logger = structlog.get_logger(__name__)
+    connected = service.is_connected()
+    remove_ok = False
     try:
         result = await service.remove_device(ieee)
-        if not result.get("ok", False):
+        remove_ok = bool(result.get("ok", False))
+        if not remove_ok:
             logger.warning(
                 "z2m_remove_not_ok",
                 ieee=ieee,
-                error=result.get("error"),
                 status=result.get("status"),
             )
     except Exception:
         logger.warning("z2m_remove_unreachable", ieee=ieee, exc_info=True)
+
+    # Resurrection guard: while connected, a refused Z2M remove means the
+    # device is still in the network — dropping the DB row would let the
+    # next bridge/devices sync re-insert it. Clean the row up only when the
+    # removal succeeded or Zigbee2MQTT never knew the device (local ghost).
+    if connected and not remove_ok and service.device_known_to_z2m(ieee):
+        return StatusResponse(
+            success=False,
+            error="Zigbee2MQTT refused to remove the device; it is still in the network",
+        )
 
     repo = DeviceRepository(db)
     deleted = await repo.delete(ieee)

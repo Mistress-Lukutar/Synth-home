@@ -26,6 +26,30 @@ async def _seed_device(ieee: str = "00:11:22:33:44:55:66:77"):
 
 
 @pytest.mark.asyncio
+async def test_sync_topology_preserves_offline_flag():
+    """A topology re-sync must not resurrect a device marked offline.
+
+    Z2M re-publishes bridge/devices frequently; every device_list carried
+    ``online: true``, which overwrote availability-derived offline state.
+    """
+    await _seed_device()
+    async with async_session() as session:
+        device = await DeviceRepository(session).get_by_ieee("00:11:22:33:44:55:66:77")
+        device.online = False
+        await session.commit()
+    manager = DeviceStateManager()
+
+    await manager.sync_topology(
+        [{"ieee_addr": "00:11:22:33:44:55:66:77", "endpoints": [{"id": 1}], "online": True}]
+    )
+
+    async with async_session() as session:
+        device = await DeviceRepository(session).get_by_ieee("00:11:22:33:44:55:66:77")
+        assert device is not None
+        assert device.online is False
+
+
+@pytest.mark.asyncio
 async def test_apply_state_change_persists_on_off():
     await _seed_device()
     manager = DeviceStateManager()

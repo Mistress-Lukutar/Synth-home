@@ -112,8 +112,14 @@ async def test_availability_maps_to_ping_result():
     received: list[dict] = []
     client.set_on_message(received.append)
     client._name_to_ieee["plug"] = "0xaa"
-    client._handle_availability("plug", json.dumps({"available": False}))
+    # Z2M's real payload format: {"state": "online"|"offline"}.
+    client._handle_availability("plug", json.dumps({"state": "offline"}))
     assert received[0] == {"evt": "ping_result", "ieee": "0xaa", "online": False}
+    client._handle_availability("plug", json.dumps({"state": "online"}))
+    assert received[1] == {"evt": "ping_result", "ieee": "0xaa", "online": True}
+    # Legacy bool variant still accepted.
+    client._handle_availability("plug", json.dumps({"available": False}))
+    assert received[2] == {"evt": "ping_result", "ieee": "0xaa", "online": False}
 
 
 async def test_bridge_response_resolves_transaction():

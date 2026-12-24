@@ -141,6 +141,45 @@ def test_delete_device_removes_firmware_entry_and_db_row(auth_client):
     asyncio.run(_assert_gone())
 
 
+def test_delete_blocked_when_z2m_refuses_and_knows_device(auth_client):
+    """A refused Z2M remove must not drop the DB row (resurrection guard)."""
+    client = auth_client
+    asyncio = pytest.importorskip("asyncio")
+    asyncio.run(_seed_device())
+    hub = MagicMock(spec=HubService)
+    hub.is_connected.return_value = True
+    hub.remove_device = AsyncMock(return_value={"ok": False, "status": "error"})
+    hub.device_known_to_z2m.return_value = True
+    client.app.state.hub_service = hub
+
+    response = client.delete("/api/devices/00:11:22:33:44:55:66:77")
+    assert response.status_code == 200
+    assert response.json()["success"] is False
+
+    async def _assert_still_there():
+        async with async_session() as session:
+            repo = DeviceRepository(session)
+            assert await repo.get_by_ieee("00:11:22:33:44:55:66:77") is not None
+
+    asyncio.run(_assert_still_there())
+
+
+def test_delete_allowed_for_local_ghost(auth_client):
+    """When Z2M never knew the device, the DB row is cleaned up anyway."""
+    client = auth_client
+    asyncio = pytest.importorskip("asyncio")
+    asyncio.run(_seed_device())
+    hub = MagicMock(spec=HubService)
+    hub.is_connected.return_value = True
+    hub.remove_device = AsyncMock(return_value={"ok": False, "status": "not_found"})
+    hub.device_known_to_z2m.return_value = False
+    client.app.state.hub_service = hub
+
+    response = client.delete("/api/devices/00:11:22:33:44:55:66:77")
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+
+
 def test_delete_device_survives_hub_unreachable(auth_client):
     """A disconnected hub must not block the DB cleanup (ghost rows must die)."""
     client = auth_client

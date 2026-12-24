@@ -428,6 +428,8 @@ class DeviceStateManager:
                     logger.warning("sync_topology_skip_no_ieee", device=d)
                     continue
                 seen_ieees.add(ieee)
+                existing = await repo.get_by_ieee(ieee)
+                was_online = existing.online if existing is not None else None
                 upsert_kwargs: dict[str, Any] = {
                     "network_addr": d.get("network_addr"),
                     "endpoints": d.get("endpoints", []),
@@ -438,7 +440,12 @@ class DeviceStateManager:
                     upsert_kwargs["last_seen"] = datetime.fromtimestamp(
                         last_seen_ms / 1000.0, tz=timezone.utc
                     )
-                await repo.upsert(ieee, **upsert_kwargs)
+                device = await repo.upsert(ieee, **upsert_kwargs)
+                if was_online is not None:
+                    # Liveness belongs to availability/state_change events;
+                    # the topology list must not resurrect marked-offline
+                    # devices (Z2M re-publishes bridge/devices frequently).
+                    device.online = was_online
 
             all_devices = await repo.list_with_aliases()
             for dev in all_devices:

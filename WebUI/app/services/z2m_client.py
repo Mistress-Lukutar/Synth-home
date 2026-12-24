@@ -365,8 +365,13 @@ class Z2mClient:
         online: bool | None = None
         try:
             data = json.loads(payload)
-            if isinstance(data, dict) and isinstance(data.get("available"), bool):
-                online = data["available"]
+            if isinstance(data, dict):
+                # Z2M publishes {"state": "online"|"offline"} (retained).
+                state_value = str(data.get("state", "")).lower()
+                if state_value in ("online", "offline"):
+                    online = state_value == "online"
+                elif isinstance(data.get("available"), bool):
+                    online = data["available"]
         except json.JSONDecodeError:
             text = payload.strip().lower()
             if text in ("online", "true"):
@@ -524,9 +529,20 @@ class Z2mClient:
         return {"success": ok, "status": response.get("status", "timeout")}
 
     async def remove_device(self, ieee: str) -> dict[str, Any]:
-        """Ask Z2M to remove a device (ZDO leave + table drop)."""
+        """Ask Z2M to remove a device (ZDO leave + table drop).
+
+        Ghost/unreachable devices reject the plain remove; retry with
+        ``force`` so the entry actually leaves the Z2M database — otherwise
+        the next bridge/devices sync resurrects the device in the UI.
+        """
         response = await self._bridge_request("device/remove", {"id": ieee})
+        if response.get("status") != "ok":
+            response = await self._bridge_request("device/remove", {"id": ieee, "force": True})
         return {"ok": response.get("status") == "ok", "status": response.get("status", "timeout")}
+
+    def has_device(self, ieee: str) -> bool:
+        """True when the device is known to Zigbee2MQTT (name registry)."""
+        return ieee in self._ieee_to_name
 
     async def reinterview(self, ieee: str) -> dict[str, Any]:
         """Re-run the Z2M interview for one device."""
