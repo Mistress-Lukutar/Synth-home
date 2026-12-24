@@ -75,9 +75,8 @@ async def update_panel(
     panel = await db.get(Panel, panel_id)
     if not panel:
         raise HTTPException(status_code=404, detail="Panel not found")
+    # model_dump() already serializes the nested layout model to a dict.
     for key, value in req.model_dump(exclude_unset=True).items():
-        if key == "layout" and value is not None:
-            value = value.model_dump()
         setattr(panel, key, value)
     await db.commit()
     await db.refresh(panel)
