@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # File:   zh-deploy.sh
-# Brief:  Raspberry auto-deploy: pull master, rebuild WebUI on changes and
-#         flash the ESP32 controller when firmware artifacts changed.
+# Brief:  Raspberry auto-deploy: pull master and rebuild the WebUI (deps,
+#         migrations, frontend) on changes. The Zigbee side is Zigbee2MQTT
+#         (zboss NCP on ESP32-C6), managed outside this repo.
 #         Usage: zh-deploy.sh [--force] [commit-sha]
 # Author: Mistress-Lukutar
-# Date:   2026-12-23
-# Version: v1.0.0
+# Date:   2026-12-25
+# Version: v2.0.0
 set -euo pipefail
 
 REPO_DIR="$HOME/Synth-home"
@@ -23,18 +24,14 @@ for arg in "$@"; do
 done
 
 # Self-update from the repo: the timer runs ~/bin/zh-deploy.sh, the repo
-# deploy/ directory is the source of truth for both scripts.
-for script in zh-deploy.sh zh-flash.sh; do
-    if [ -f "$REPO_DIR/deploy/$script" ] &&
-       ! cmp -s "$REPO_DIR/deploy/$script" "$BIN_DIR/$script"; then
-        cp "$REPO_DIR/deploy/$script" "$BIN_DIR/$script"
-        chmod +x "$BIN_DIR/$script"
-        if [ "$script" = "zh-deploy.sh" ]; then
-            echo "$(date -Is) self-update: re-exec $BIN_DIR/$script $*"
-            exec "$BIN_DIR/$script" "$@"
-        fi
-    fi
-done
+# deploy/ directory is the source of truth.
+if [ -f "$REPO_DIR/deploy/zh-deploy.sh" ] &&
+   ! cmp -s "$REPO_DIR/deploy/zh-deploy.sh" "$BIN_DIR/zh-deploy.sh"; then
+    cp "$REPO_DIR/deploy/zh-deploy.sh" "$BIN_DIR/zh-deploy.sh"
+    chmod +x "$BIN_DIR/zh-deploy.sh"
+    echo "$(date -Is) self-update: re-exec $BIN_DIR/zh-deploy.sh $*"
+    exec "$BIN_DIR/zh-deploy.sh" "$@"
+fi
 
 cd "$WEBUI"
 git fetch -q origin master
@@ -91,14 +88,6 @@ fi
 # Rebuild frontend when its sources changed
 if [ "$FORCE" -eq 1 ] || echo "$CHANGED" | grep -qE "WebUI/frontend/"; then
     run_with_retry bash -c "cd '$WEBUI/frontend' && npm ci --no-audit --no-fund && npm run build"
-fi
-
-# Flash the controller when firmware (or its dist artifacts) changed; zh-flash
-# skips by itself when firmware/dist does not match the deployed commit.
-if [ "$FORCE" -eq 1 ] || echo "$CHANGED" | grep -qE "^firmware/"; then
-    if ! "$BIN_DIR/zh-flash.sh" "$TARGET_SHA"; then
-        echo "$(date -Is) flash step failed (details above), continuing" >&2
-    fi
 fi
 
 sudo -n systemctl restart "$SERVICE"
