@@ -40,6 +40,8 @@
           :class="{ selected: editMode && selectedNodeId === node.id }"
           :style="widgetStyle(node)"
           @pointerdown="onWidgetPointerDown($event, node.id)"
+          @pointermove="onWidgetPointerMove"
+          @pointerup="onWidgetPointerUp"
         >
           <div class="widget-inner" :class="innerClasses(node)">
             <template v-if="node.type === 'panel_switch_input'">
@@ -441,12 +443,79 @@ function innerClasses(node: GraphNode): Record<string, boolean> {
   }
 }
 
+interface WidgetMoveGesture {
+  nodeId: string
+  /** Layout captured at pointerdown (grid units, local frame). */
+  start: WidgetLayout
+  startX: number
+  startY: number
+  /** Element that received pointerdown (pointer capture target). */
+  el: HTMLElement
+  /** True once the pointer moved by at least one grid unit. */
+  moved: boolean
+}
+
+let widgetMove: WidgetMoveGesture | null = null
+
 function onWidgetPointerDown(e: PointerEvent, nodeId: string): void {
   if (!props.editMode || e.button !== 0) return
-  // Never reach the canvas slot gesture: a widget press selects the widget.
+  // Never reach the canvas slot gesture: a widget press selects the widget
+  // and starts a move gesture (resize handles stop propagation themselves).
   e.stopPropagation()
   e.preventDefault()
   emit('select-widget', nodeId)
+  const start = layouts.value[nodeId]
+  if (!start) return
+  const el = e.currentTarget as HTMLElement
+  try {
+    el.setPointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers cannot be captured
+  }
+  widgetMove = { nodeId, start: { ...start }, startX: e.clientX, startY: e.clientY, el, moved: false }
+}
+
+function onWidgetPointerMove(e: PointerEvent): void {
+  const g = widgetMove
+  if (!g) return
+  const dxU = Math.round((e.clientX - g.startX) / GRID_PX)
+  const dyU = Math.round((e.clientY - g.startY) / GRID_PX)
+  // Rotate the screen delta into the widget's local frame (by -rot), same as
+  // the resize gesture, so diagonal moves stay intuitive when rotated.
+  let ldx = dxU
+  let ldy = dyU
+  if (g.start.rot === 90) {
+    ldx = dyU
+    ldy = -dxU
+  } else if (g.start.rot === 180) {
+    ldx = -dxU
+    ldy = -dyU
+  } else if (g.start.rot === 270) {
+    ldx = -dyU
+    ldy = dxU
+  }
+  if (ldx === 0 && ldy === 0) return
+  g.moved = true
+  // Live preview in the local layouts ref; persisted on pointerup.
+  layouts.value[g.nodeId] = {
+    ...g.start,
+    x: Math.max(0, g.start.x + ldx),
+    y: Math.max(0, g.start.y + ldy),
+  }
+}
+
+function onWidgetPointerUp(e: PointerEvent): void {
+  const g = widgetMove
+  if (!g) return
+  widgetMove = null
+  try {
+    g.el.releasePointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers may not have a capture to release
+  }
+  if (!g.moved) return
+  const next = layouts.value[g.nodeId]
+  if (next) emit('widget-layout', g.nodeId, { ...next })
 }
 
 interface WidgetResizeGesture {
