@@ -44,7 +44,9 @@
         @change="commitEditing"
       >
         <option value="">— Select group —</option>
-        <option v-for="g in groups" :key="g.id" :value="String(g.id)">
+        <!-- The graph stores the ZCL group address: membership sync and
+             groupcast both address the Zigbee group, not the DB row id. -->
+        <option v-for="g in groups" :key="g.id" :value="String(g.address)">
           {{ g.name || `Group ${g.address}` }}
         </option>
       </select>
@@ -146,7 +148,7 @@ const props = defineProps<{
   registry: Record<string, NodeTypeMeta[]>
   selectedNodeIds?: string[]
   devices?: DeviceInfo[]
-  groups?: { id: number; name?: string }[]
+  groups?: { id: number; address: number; name?: string }[]
 }>()
 
 const emit = defineEmits<{

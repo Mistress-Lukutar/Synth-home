@@ -12,6 +12,8 @@
 #include "esp_zigbee_core.h"
 #include "zcl/esp_zigbee_zcl_command.h"
 #include "zdo/esp_zigbee_zdo_command.h"
+#include <ezbee/error.h>
+#include <ezbee/zcl.h>
 #include "hub_stats.h"
 
 static const char *TAG = "zb_clusters";
@@ -545,7 +547,25 @@ esp_err_t zb_cluster_send_color_ct(uint64_t ieee, uint16_t mireds,
 /* Groupcast variants: one frame to a 16-bit group address (APS addr mode     */
 /* GROUP). No device lookup, no tracker (members do not answer a groupcast)   */
 /* and no per-device air-time pacing.                                         */
+/*                                                                            */
+/* A groupcast leaves the radio as an NWK broadcast (0xFFFD) that carries the */
+/* 16-bit group id in the APS header, so the ezbee destination address needs  */
+/* both halves (.group and .bcast). The esp_zb_* compat structs only expose   */
+/* addr_short and reject GROUP-mode requests, so these senders call the       */
+/* ezbee ZCL API directly - the SDK's documented groupcast path.              */
 /* -------------------------------------------------------------------------- */
+
+/* NWK broadcast address used as the transmission target of a groupcast. */
+#define ZB_GROUPCAST_BCAST 0xFFFD
+
+/* Point an ezbee command control at a Zigbee group (src EP 1, no dst EP). */
+static void zb_group_dst(ezb_zcl_cluster_cmd_ctrl_t *ctrl, uint16_t group_id)
+{
+	ctrl->dst_addr.addr_mode = EZB_ADDR_MODE_GROUP;
+	ctrl->dst_addr.u.group_addr.group = group_id;
+	ctrl->dst_addr.u.group_addr.bcast = ZB_GROUPCAST_BCAST;
+	ctrl->src_ep = 1;
+}
 
 esp_err_t zb_cluster_send_on_off_group(uint16_t group_id, uint8_t cmd_id,
 					const char *corr_id)
@@ -555,23 +575,23 @@ esp_err_t zb_cluster_send_on_off_group(uint16_t group_id, uint8_t cmd_id,
 		return ESP_ERR_INVALID_ARG;
 	}
 
-	esp_zb_zcl_on_off_cmd_t cmd_req = {
-		.zcl_basic_cmd = {
-			.dst_addr_u.addr_short = group_id,
-			.dst_endpoint = 0,
-			.src_endpoint = 1,
-		},
-		.address_mode = ESP_ZB_APS_ADDR_MODE_16_GROUP_ENDP_NOT_PRESENT,
-		.on_off_cmd_id = cmd_id,
-	};
+	ezb_zcl_on_off_cmd_t cmd = {0};
+	zb_group_dst(&cmd.cmd_ctrl, group_id);
 
 	if (!zb_lock_take("On/Off Group")) {
 		emit_command_failed(corr_id, "ZIGBEE_LOCK_TIMEOUT", "Zigbee stack busy");
 		return ESP_FAIL;
 	}
-	uint8_t status = esp_zb_zcl_on_off_cmd_req(&cmd_req);
+	ezb_err_t status;
+	if (cmd_id == ZB_CMD_ON_OFF_ON) {
+		status = ezb_zcl_on_off_on_cmd_req(&cmd);
+	} else if (cmd_id == ZB_CMD_ON_OFF_OFF) {
+		status = ezb_zcl_on_off_off_cmd_req(&cmd);
+	} else {
+		status = ezb_zcl_on_off_toggle_cmd_req(&cmd);
+	}
 	esp_zb_lock_release();
-	if (status == 0xFF) {
+	if (status != EZB_ERR_NONE) {
 		emit_command_failed(corr_id, "ZCL_SEND_FAILED", "Failed to send ZCL command");
 		return ESP_FAIL;
 	}
@@ -582,54 +602,20 @@ esp_err_t zb_cluster_send_level_group(uint16_t group_id, uint8_t level,
 				      uint16_t transition, const char *corr_id,
 				      bool with_on_off)
 {
-	uint8_t status = 0xFF;
-	if (with_on_off) {
-		/* MoveToLevelWithOnOff (Level cluster cmd 0x04): level u8 +
-		 * transition u16 LE, sent as a raw cluster command. */
-		uint8_t payload[3] = {
-			level,
-			(uint8_t)(transition & 0xFF),
-			(uint8_t)(transition >> 8),
-		};
-		esp_zb_zcl_custom_cluster_cmd_t cmd_req = {
-			.zcl_basic_cmd = {
-				.dst_addr_u.addr_short = group_id,
-				.dst_endpoint = 0,
-				.src_endpoint = 1,
-			},
-			.address_mode = ESP_ZB_APS_ADDR_MODE_16_GROUP_ENDP_NOT_PRESENT,
-			.profile_id = ESP_ZB_AF_HA_PROFILE_ID,
-			.cluster_id = 0x0008,
-			.custom_cmd_id = 0x04,
-			.data.type = ESP_ZB_ZCL_ATTR_TYPE_SET,
-			.data.size = sizeof(payload),
-			.data.value = payload,
-		};
-		if (!zb_lock_take("Level Group")) {
-			emit_command_failed(corr_id, "ZIGBEE_LOCK_TIMEOUT", "Zigbee stack busy");
-			return ESP_FAIL;
-		}
-		status = esp_zb_zcl_custom_cluster_cmd_req(&cmd_req);
-		esp_zb_lock_release();
-	} else {
-		esp_zb_zcl_move_to_level_cmd_t cmd_req = {
-			.zcl_basic_cmd = {
-				.dst_addr_u.addr_short = group_id,
-				.dst_endpoint = 0,
-				.src_endpoint = 1,
-			},
-			.address_mode = ESP_ZB_APS_ADDR_MODE_16_GROUP_ENDP_NOT_PRESENT,
-			.level = level,
-			.transition_time = transition,
-		};
-		if (!zb_lock_take("Level Group")) {
-			emit_command_failed(corr_id, "ZIGBEE_LOCK_TIMEOUT", "Zigbee stack busy");
-			return ESP_FAIL;
-		}
-		status = esp_zb_zcl_level_move_to_level_cmd_req(&cmd_req);
-		esp_zb_lock_release();
+	ezb_zcl_level_move_to_level_cmd_t cmd = {0};
+	zb_group_dst(&cmd.cmd_ctrl, group_id);
+	cmd.payload.level = level;
+	cmd.payload.transition_time = transition;
+
+	if (!zb_lock_take("Level Group")) {
+		emit_command_failed(corr_id, "ZIGBEE_LOCK_TIMEOUT", "Zigbee stack busy");
+		return ESP_FAIL;
 	}
-	if (status == 0xFF) {
+	ezb_err_t status = with_on_off ?
+		ezb_zcl_level_move_to_level_with_on_off_cmd_req(&cmd) :
+		ezb_zcl_level_move_to_level_cmd_req(&cmd);
+	esp_zb_lock_release();
+	if (status != EZB_ERR_NONE) {
 		emit_command_failed(corr_id, "ZCL_SEND_FAILED", "Failed to send ZCL command");
 		return ESP_FAIL;
 	}
@@ -640,24 +626,19 @@ esp_err_t zb_cluster_send_color_hs_group(uint16_t group_id, uint8_t hue,
 					  uint8_t sat, uint16_t transition,
 					  const char *corr_id)
 {
-	esp_zb_color_move_to_hue_saturation_cmd_t cmd_req = {
-		.zcl_basic_cmd = {
-			.dst_addr_u.addr_short = group_id,
-			.dst_endpoint = 0,
-			.src_endpoint = 1,
-		},
-		.address_mode = ESP_ZB_APS_ADDR_MODE_16_GROUP_ENDP_NOT_PRESENT,
-		.hue = hue,
-		.saturation = sat,
-		.transition_time = transition,
-	};
+	ezb_zcl_color_control_move_to_hue_and_saturation_cmd_t cmd = {0};
+	zb_group_dst(&cmd.cmd_ctrl, group_id);
+	cmd.payload.hue = hue;
+	cmd.payload.saturation = sat;
+	cmd.payload.transition_time = transition;
+
 	if (!zb_lock_take("Color HS Group")) {
 		emit_command_failed(corr_id, "ZIGBEE_LOCK_TIMEOUT", "Zigbee stack busy");
 		return ESP_FAIL;
 	}
-	uint8_t status = esp_zb_zcl_color_move_to_hue_and_saturation_cmd_req(&cmd_req);
+	ezb_err_t status = ezb_zcl_color_control_move_to_hue_and_saturation_cmd_req(&cmd);
 	esp_zb_lock_release();
-	if (status == 0xFF) {
+	if (status != EZB_ERR_NONE) {
 		emit_command_failed(corr_id, "ZCL_SEND_FAILED", "Failed to send ZCL command");
 		return ESP_FAIL;
 	}
@@ -668,24 +649,19 @@ esp_err_t zb_cluster_send_color_xy_group(uint16_t group_id, uint16_t x,
 					  uint16_t y, uint16_t transition,
 					  const char *corr_id)
 {
-	esp_zb_zcl_color_move_to_color_cmd_t cmd_req = {
-		.zcl_basic_cmd = {
-			.dst_addr_u.addr_short = group_id,
-			.dst_endpoint = 0,
-			.src_endpoint = 1,
-		},
-		.address_mode = ESP_ZB_APS_ADDR_MODE_16_GROUP_ENDP_NOT_PRESENT,
-		.color_x = x,
-		.color_y = y,
-		.transition_time = transition,
-	};
+	ezb_zcl_color_control_move_to_color_cmd_t cmd = {0};
+	zb_group_dst(&cmd.cmd_ctrl, group_id);
+	cmd.payload.color_x = x;
+	cmd.payload.color_y = y;
+	cmd.payload.transition_time = transition;
+
 	if (!zb_lock_take("Color XY Group")) {
 		emit_command_failed(corr_id, "ZIGBEE_LOCK_TIMEOUT", "Zigbee stack busy");
 		return ESP_FAIL;
 	}
-	uint8_t status = esp_zb_zcl_color_move_to_color_cmd_req(&cmd_req);
+	ezb_err_t status = ezb_zcl_color_control_move_to_color_cmd_req(&cmd);
 	esp_zb_lock_release();
-	if (status == 0xFF) {
+	if (status != EZB_ERR_NONE) {
 		emit_command_failed(corr_id, "ZCL_SEND_FAILED", "Failed to send ZCL command");
 		return ESP_FAIL;
 	}
@@ -695,23 +671,18 @@ esp_err_t zb_cluster_send_color_xy_group(uint16_t group_id, uint16_t x,
 esp_err_t zb_cluster_send_color_ct_group(uint16_t group_id, uint16_t mireds,
 					  uint16_t transition, const char *corr_id)
 {
-	esp_zb_zcl_color_move_to_color_temperature_cmd_t cmd_req = {
-		.zcl_basic_cmd = {
-			.dst_addr_u.addr_short = group_id,
-			.dst_endpoint = 0,
-			.src_endpoint = 1,
-		},
-		.address_mode = ESP_ZB_APS_ADDR_MODE_16_GROUP_ENDP_NOT_PRESENT,
-		.color_temperature = mireds,
-		.transition_time = transition,
-	};
+	ezb_zcl_color_control_move_to_color_temperature_cmd_t cmd = {0};
+	zb_group_dst(&cmd.cmd_ctrl, group_id);
+	cmd.payload.color_temperature_mireds = mireds;
+	cmd.payload.transition_time = transition;
+
 	if (!zb_lock_take("Color CT Group")) {
 		emit_command_failed(corr_id, "ZIGBEE_LOCK_TIMEOUT", "Zigbee stack busy");
 		return ESP_FAIL;
 	}
-	uint8_t status = esp_zb_zcl_color_move_to_color_temperature_cmd_req(&cmd_req);
+	ezb_err_t status = ezb_zcl_color_control_move_to_color_temperature_cmd_req(&cmd);
 	esp_zb_lock_release();
-	if (status == 0xFF) {
+	if (status != EZB_ERR_NONE) {
 		emit_command_failed(corr_id, "ZCL_SEND_FAILED", "Failed to send ZCL command");
 		return ESP_FAIL;
 	}

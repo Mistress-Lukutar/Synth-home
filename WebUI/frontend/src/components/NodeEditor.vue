@@ -68,7 +68,7 @@ const nodes = ref<GraphNode[]>([])
 const connections = ref<GraphConnection[]>([])
 const selectedNodeIds = ref<string[]>([])
 /** Groups for the group_select overlay field on group_picker nodes. */
-const groups = ref<{ id: number; name?: string }[]>([])
+const groups = ref<{ id: number; address: number; name?: string }[]>([])
 const store = useHubStore()
 
 onMounted(async () => {
