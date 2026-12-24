@@ -196,7 +196,7 @@ class GroupManager:
                 failed = {} if result.get("ok") else {m: str(result) for m in members}
             else:
                 names = [self._hub.get_friendly_name(ieee) or ieee for ieee in members]
-                result = await self._hub.group_add(group.name, names)
+                result = await self._hub.group_add(group.name, names, group.address)
                 if result.get("ok"):
                     synced = list(members)
                 else:

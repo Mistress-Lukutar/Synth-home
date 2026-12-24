@@ -461,11 +461,13 @@ class HubService:
         checker = getattr(self._client, "has_device", None)
         return bool(checker(ieee)) if checker is not None else False
 
-    async def group_add(self, name: str, members: list[str]) -> dict[str, Any]:
+    async def group_add(
+        self, name: str, members: list[str], group_id: int | None = None
+    ) -> dict[str, Any]:
         """Create/update a Z2M group with the given member friendly names."""
         if not self.is_connected():
             raise HubConnectionError()
-        return await self._client.group_add(name, members)
+        return await self._client.group_add(name, members, group_id)
 
     async def group_remove(self, name: str) -> dict[str, Any]:
         """Delete a Z2M group."""

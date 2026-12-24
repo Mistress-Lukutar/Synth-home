@@ -123,10 +123,14 @@ mirrored into Zigbee2MQTT, which addresses groups by name.
 
 - **Storage / API:** `groups` + `group_members` tables (migration
   `b7f0c31a9d42`), `app/services/group_manager.py` CRUD with best-effort
-  membership sync via `bridge/request/group/add` (full member list, device
-  friendly names) and `bridge/request/group/remove` (per-ieee failures
-  reported in the `sync` field of the response). Router `/api/groups`
-  (GET/POST/PATCH/DELETE). UI: Groups panel in the Devices tab.
+  membership sync (per-ieee failures reported in the `sync` field of the
+  response). Router `/api/groups` (GET/POST/PATCH/DELETE). UI: Groups panel
+  in the Devices tab.
+- **Z2M sync contract:** `bridge/request/group/add` creates the group
+  (`friendly_name` + numeric `id` = the DB group address) and
+  `bridge/request/group/options` (`{"id": name, "options": {"members": [...]}}`)
+  replaces the member list; removal via `bridge/request/group/remove`
+  (`{"id": name}`). Z2M 2.14 rejects the old single-request shape.
 - **Groupcast:** publishes to `zigbee2mqtt/<group_name>/set` — one frame,
   members do not answer (fire-and-forget, no pending tracking).
 - **Graph:** `group_picker` node (category `group`, green `device`-typed port

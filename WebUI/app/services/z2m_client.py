@@ -554,10 +554,25 @@ class Z2mClient:
         response = await self._bridge_request("device/interview", {"id": ieee})
         return {"ok": response.get("status") == "ok", "status": response.get("status", "timeout")}
 
-    async def group_add(self, name: str, members: list[str]) -> dict[str, Any]:
-        """Create or update a Z2M group with the given member friendly names."""
-        response = await self._bridge_request("group/add", {"group": name, "members": members})
-        return {"ok": response.get("status") == "ok", "status": response.get("status", "timeout")}
+    async def group_add(
+        self, name: str, members: list[str], group_id: int | None = None
+    ) -> dict[str, Any]:
+        """Create or update a Z2M group and replace its member list.
+
+        Z2M splits this into two requests: ``group/add`` creates the group
+        (``friendly_name`` + optional numeric ``id``) and ``group/options``
+        sets the members (atomic replacement).
+        """
+        payload: dict[str, Any] = {"friendly_name": name}
+        if group_id is not None:
+            payload["id"] = group_id
+        created = await self._bridge_request("group/add", payload)
+        if created.get("status") != "ok":
+            return {"ok": False, "status": created.get("status", "timeout")}
+        options = await self._bridge_request(
+            "group/options", {"id": name, "options": {"members": members}}
+        )
+        return {"ok": options.get("status") == "ok", "status": options.get("status", "timeout")}
 
     async def group_remove(self, name: str) -> dict[str, Any]:
         """Delete a Z2M group."""
