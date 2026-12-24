@@ -464,10 +464,22 @@ class HubService:
     async def group_add(
         self, name: str, members: list[str], group_id: int | None = None
     ) -> dict[str, Any]:
-        """Create/update a Z2M group with the given member friendly names."""
+        """Create a Z2M group (idempotent) and add the given members."""
         if not self.is_connected():
             raise HubConnectionError()
         return await self._client.group_add(name, members, group_id)
+
+    async def group_member_add(self, group: str, device: str) -> dict[str, Any]:
+        """Add one device to a Z2M group."""
+        if not self.is_connected():
+            raise HubConnectionError()
+        return await self._client.group_member_add(group, device)
+
+    async def group_member_remove(self, group: str, device: str) -> dict[str, Any]:
+        """Remove one device from a Z2M group."""
+        if not self.is_connected():
+            raise HubConnectionError()
+        return await self._client.group_member_remove(group, device)
 
     async def group_remove(self, name: str) -> dict[str, Any]:
         """Delete a Z2M group."""

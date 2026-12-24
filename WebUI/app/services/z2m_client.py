@@ -557,11 +557,12 @@ class Z2mClient:
     async def group_add(
         self, name: str, members: list[str], group_id: int | None = None
     ) -> dict[str, Any]:
-        """Create or update a Z2M group and replace its member list.
+        """Create a Z2M group (idempotent) and add the given members.
 
-        Z2M splits this into two requests: ``group/add`` creates the group
-        (``friendly_name`` + optional numeric ``id``) and ``group/options``
-        sets the members (atomic replacement).
+        ``group/add`` creates the group (``friendly_name`` + optional
+        numeric ``id``); membership goes through the per-device
+        ``group/members/add`` requests, which Z2M persists to its config
+        (members survive restarts).
         """
         payload: dict[str, Any] = {"friendly_name": name}
         if group_id is not None:
@@ -569,10 +570,31 @@ class Z2mClient:
         created = await self._bridge_request("group/add", payload)
         if created.get("status") != "ok":
             return {"ok": False, "status": created.get("status", "timeout")}
-        options = await self._bridge_request(
-            "group/options", {"id": name, "options": {"members": members}}
+        for device in members:
+            result = await self._bridge_request(
+                "group/members/add", {"device": device, "group": name, "endpoint": "default"}
+            )
+            if result.get("status") != "ok":
+                return {
+                    "ok": False,
+                    "status": result.get("status", "timeout"),
+                    "device": device,
+                }
+        return {"ok": True, "status": "ok"}
+
+    async def group_member_add(self, group: str, device: str) -> dict[str, Any]:
+        """Add one device to a Z2M group."""
+        result = await self._bridge_request(
+            "group/members/add", {"device": device, "group": group, "endpoint": "default"}
         )
-        return {"ok": options.get("status") == "ok", "status": options.get("status", "timeout")}
+        return {"ok": result.get("status") == "ok", "status": result.get("status", "timeout")}
+
+    async def group_member_remove(self, group: str, device: str) -> dict[str, Any]:
+        """Remove one device from a Z2M group."""
+        result = await self._bridge_request(
+            "group/members/remove", {"device": device, "group": group, "endpoint": "default"}
+        )
+        return {"ok": result.get("status") == "ok", "status": result.get("status", "timeout")}
 
     async def group_remove(self, name: str) -> dict[str, Any]:
         """Delete a Z2M group."""
