@@ -16,7 +16,15 @@ Base = declarative_base()
 
 @event.listens_for(engine.sync_engine, "connect")
 def _set_sqlite_pragma(dbapi_conn, connection_record):
-    """Enable foreign key constraints for SQLite."""
+    """Enable FK constraints, WAL mode and a busy timeout for SQLite.
+
+    WAL lets readers proceed while the state worker / topology sync write,
+    and the busy timeout turns residual lock contention into a short wait
+    instead of an OperationalError (observed with Z2M state pushes plus the
+    1 s panel-trigger jobs writing concurrently).
+    """
     cursor = dbapi_conn.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA busy_timeout=15000")
     cursor.close()
