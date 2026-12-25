@@ -1,166 +1,167 @@
 <template>
-  <div class="settings">
-    <!-- 1. Hub -->
-    <div class="control-panel">
-      <div class="panel-header">
-        <h2 class="panel-title">Hub</h2>
-        <button class="btn btn-secondary btn-small" @click="doPermitJoin" :disabled="!hubInfo?.connected">Permit Join</button>
-      </div>
-      <div class="info-grid">
-        <div class="info-item">
-          <div class="info-label">Broker</div>
-          <div class="info-value">{{ hubInfo?.broker ?? '-' }} · {{ hubInfo?.connected ? 'connected' : 'disconnected' }}</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">Devices</div>
-          <div class="info-value">{{ store.state.devices.length }}</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">Permit Join</div>
-          <div class="info-value">{{ hubInfo?.permit_join ? 'Open' : 'Closed' }}</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">Zigbee Channel</div>
-          <div class="info-value">{{ hubInfo?.channel ?? '-' }}</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">Zigbee2MQTT</div>
-          <div class="info-value">{{ hubInfo?.z2m_version ?? '-' }}</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">Coordinator</div>
-          <div class="info-value">{{ coordinatorLabel }}</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">Uptime</div>
-          <div class="info-value">{{ fmtUptime(hubInfo?.uptime_s) }}</div>
-        </div>
-      </div>
+  <div class="settings-v2">
+    <div class="settings-search">
+      <input
+        v-model="query"
+        type="text"
+        placeholder="Search settings"
+        class="search-input"
+      />
     </div>
 
-    <!-- 2.5 Transitions & Liveness -->
-    <div class="control-panel">
-      <div class="panel-header">
-        <h2 class="panel-title">Transitions &amp; Liveness</h2>
-      </div>
-      <p class="panel-hint">
-        Transition time (seconds) for color/temperature/brightness commands
-        (0 disables smoothing). Offline detection: mains devices that send no
-        reports for this many minutes get pinged; a failed ping marks them
-        offline.
-      </p>
-      <div v-if="settingsError" class="form-error">{{ settingsError }}</div>
-      <div v-if="settingsSaved" class="form-success">Saved</div>
-      <div class="import-row">
-        <label>Transition (s)</label>
-        <input
-          v-model.number="transitionInput"
-          type="number"
-          step="0.1"
-          min="0"
-          max="10"
-          class="form-input"
-        />
-        <label>Offline timeout (min)</label>
-        <input
-          v-model.number="availabilityInput"
-          type="number"
-          step="1"
-          min="1"
-          max="1440"
-          class="form-input"
-        />
-        <button class="btn btn-secondary btn-small" @click="saveTransition">Save</button>
-      </div>
-    </div>
-
-
-    <!-- 4. Custom Widgets -->
-    <div class="control-panel">
-      <h2 class="panel-title">Custom Widgets</h2>
-      <p class="panel-hint">
-        Import a widget package (.zip with a manifest and design module). Installed
-        widgets appear as “Custom” nodes in the graph editor and render on dashboard
-        panels.
-      </p>
-      <div v-if="widgetError" class="form-error">{{ widgetError }}</div>
-      <div v-if="widgetSuccess" class="form-success">{{ widgetSuccess }}</div>
-
-      <div class="import-row">
-        <input
-          type="file"
-          accept=".zip,application/zip"
-          class="file-input"
-          ref="widgetFileInput"
-          @change="onWidgetFilePicked"
-        />
-        <button class="btn btn-secondary btn-small" :disabled="!widgetFile || widgetBusy" @click="doImportWidget">
-          {{ widgetBusy ? 'Working…' : 'Import widget' }}
-        </button>
-      </div>
-
-      <div v-if="widgets.length" class="widget-list">
-        <div v-for="w in widgets" :key="w.id" class="widget-row">
-          <div class="widget-row-info">
-            <span class="widget-row-name">{{ w.name }}</span>
-            <span class="widget-row-meta">v{{ w.version }} · {{ w.node_type }}</span>
-            <span v-if="w.description" class="widget-row-desc">{{ w.description }}</span>
+    <div class="settings-body">
+      <!-- Sidebar: category tree with subcategories -->
+      <aside class="settings-tree">
+        <div v-for="cat in visibleTree" :key="cat.id" class="tree-cat">
+          <button class="tree-cat-header" @click="toggleCat(cat.id)">
+            <span class="chev" :class="{ open: isExpanded(cat.id) }">&#9656;</span>
+            <span class="tree-cat-title">{{ cat.title }}</span>
+          </button>
+          <div v-if="isExpanded(cat.id)" class="tree-items">
+            <button
+              v-for="it in cat.items"
+              :key="it.id"
+              class="tree-item"
+              @click="scrollToItem(it.id)"
+            >
+              {{ it.title }}
+            </button>
           </div>
-          <button class="btn btn-small btn-danger-ghost" :disabled="widgetBusy" @click="doDeleteWidget(w)">
-            Remove
-          </button>
         </div>
-      </div>
-      <p v-else class="panel-hint">No custom widgets installed.</p>
-    </div>
+        <p v-if="!visibleTree.length" class="tree-empty">No settings match</p>
+      </aside>
 
-    <!-- 5. Event Log -->
-    <EventLog />
+      <!-- Content: sections with anchor blocks -->
+      <main class="settings-main">
+        <template v-for="cat in visibleTree" :key="cat.id">
+          <section v-if="catVisible(cat)" class="settings-section">
+            <h2 class="section-title">{{ cat.title }}</h2>
 
-    <!-- 6. Change Password -->
-    <div class="control-panel">
-      <div class="panel-header">
-        <h2 class="panel-title">Change Password</h2>
-      </div>
-      <form class="pw-form" @submit.prevent="doChangePassword">
-        <div class="form-field">
-          <label class="form-label" for="pw-current">Current password</label>
-          <input
-            id="pw-current"
-            v-model="oldPassword"
-            type="password"
-            class="form-input"
-            autocomplete="current-password"
-          />
-        </div>
-        <div class="form-field">
-          <label class="form-label" for="pw-new">New password</label>
-          <input
-            id="pw-new"
-            v-model="newPassword"
-            type="password"
-            class="form-input"
-            autocomplete="new-password"
-          />
-        </div>
-        <div class="form-field">
-          <label class="form-label" for="pw-confirm">Confirm new password</label>
-          <input
-            id="pw-confirm"
-            v-model="confirmPassword"
-            type="password"
-            class="form-input"
-            autocomplete="new-password"
-          />
-        </div>
-        <p v-if="pwError" class="form-error">{{ pwError }}</p>
-        <p v-if="pwSuccess" class="form-success">{{ pwSuccess }}</p>
-        <div>
-          <button type="submit" class="btn btn-secondary" :disabled="pwLoading">
-            {{ pwLoading ? 'Changing...' : 'Change password' }}
-          </button>
-        </div>
-      </form>
+            <!-- Hub / Connection -->
+            <div v-if="show('hub-connection')" id="set-hub-connection" class="setting-block">
+              <div class="setting-label">Connection</div>
+              <div class="setting-hint">MQTT broker link to Zigbee2MQTT.</div>
+              <div class="kv"><span class="k">Broker</span><span class="v">{{ hubInfo?.broker ?? '-' }} · {{ hubInfo?.connected ? 'connected' : 'disconnected' }}</span></div>
+              <div class="kv"><span class="k">Permit Join</span><span class="v">{{ hubInfo?.permit_join ? 'Open' : 'Closed' }}</span></div>
+              <button class="btn btn-secondary btn-small" @click="doPermitJoin" :disabled="!hubInfo?.connected">Permit Join (180s)</button>
+            </div>
+
+            <!-- Hub / Network -->
+            <div v-if="show('hub-network')" id="set-hub-network" class="setting-block">
+              <div class="setting-label">Network</div>
+              <div class="setting-hint">Zigbee network identity and size.</div>
+              <div class="kv"><span class="k">Devices</span><span class="v">{{ store.state.devices.length }}</span></div>
+              <div class="kv"><span class="k">Zigbee channel</span><span class="v">{{ hubInfo?.channel ?? '-' }}</span></div>
+            </div>
+
+            <!-- Hub / Software -->
+            <div v-if="show('hub-software')" id="set-hub-software" class="setting-block">
+              <div class="setting-label">Software</div>
+              <div class="setting-hint">Coordinator and bridge versions.</div>
+              <div class="kv"><span class="k">Zigbee2MQTT</span><span class="v">{{ hubInfo?.z2m_version ?? '-' }}</span></div>
+              <div class="kv"><span class="k">Coordinator</span><span class="v">{{ coordinatorLabel }}</span></div>
+            </div>
+
+            <!-- Hub / Uptime -->
+            <div v-if="show('hub-uptime')" id="set-hub-uptime" class="setting-block">
+              <div class="setting-label">Uptime</div>
+              <div class="setting-hint">Zigbee2MQTT process uptime.</div>
+              <div class="kv"><span class="k">Uptime</span><span class="v">{{ fmtUptime(hubInfo?.uptime_s) }}</span></div>
+            </div>
+
+            <!-- Commands / Transition -->
+            <div v-if="show('cmd-transition')" id="set-cmd-transition" class="setting-block">
+              <div class="setting-label">Transition</div>
+              <div class="setting-hint">
+                Transition time (seconds) for color, temperature and brightness
+                commands. 0 disables smoothing.
+              </div>
+              <input v-model.number="transitionInput" type="number" step="0.1" min="0" max="10" class="form-input narrow" />
+            </div>
+
+            <!-- Commands / Offline detection -->
+            <div v-if="show('cmd-offline')" id="set-cmd-offline" class="setting-block">
+              <div class="setting-label">Offline detection</div>
+              <div class="setting-hint">
+                Mains devices without reports for this many minutes get pinged;
+                a failed ping marks them offline.
+              </div>
+              <input v-model.number="availabilityInput" type="number" step="1" min="1" max="1440" class="form-input narrow" />
+              <div class="settings-actions">
+                <button class="btn btn-secondary btn-small" @click="saveTransition">Save</button>
+                <span v-if="settingsError" class="form-error">{{ settingsError }}</span>
+                <span v-if="settingsSaved" class="form-success">Saved</span>
+              </div>
+            </div>
+
+            <!-- Widgets / Import -->
+            <div v-if="show('wdg-import')" id="set-wdg-import" class="setting-block">
+              <div class="setting-label">Import widget</div>
+              <div class="setting-hint">
+                Install a widget package (.zip with manifest and design module).
+                Installed widgets appear as “Custom” nodes in the graph editor.
+              </div>
+              <div class="import-row">
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  class="file-input"
+                  ref="widgetFileInput"
+                  @change="onWidgetFilePicked"
+                />
+                <button class="btn btn-secondary btn-small" :disabled="!widgetFile || widgetBusy" @click="doImportWidget">
+                  {{ widgetBusy ? 'Working…' : 'Import widget' }}
+                </button>
+              </div>
+              <div v-if="widgetError" class="form-error">{{ widgetError }}</div>
+              <div v-if="widgetSuccess" class="form-success">{{ widgetSuccess }}</div>
+            </div>
+
+            <!-- Widgets / Installed -->
+            <div v-if="show('wdg-installed')" id="set-wdg-installed" class="setting-block">
+              <div class="setting-label">Installed widgets</div>
+              <div v-if="widgets.length" class="widget-list">
+                <div v-for="w in widgets" :key="w.id" class="widget-row">
+                  <div class="widget-row-info">
+                    <span class="widget-row-name">{{ w.name }}</span>
+                    <span class="widget-row-meta">v{{ w.version }} · {{ w.node_type }}</span>
+                    <span v-if="w.description" class="widget-row-desc">{{ w.description }}</span>
+                  </div>
+                  <button class="btn btn-small btn-danger-ghost" :disabled="widgetBusy" @click="doDeleteWidget(w)">
+                    Remove
+                  </button>
+                </div>
+              </div>
+              <p v-else class="setting-hint">No custom widgets installed.</p>
+            </div>
+
+            <!-- Security / Password -->
+            <div v-if="show('sec-password')" id="set-sec-password" class="setting-block">
+              <div class="setting-label">Password</div>
+              <div class="setting-hint">Change the WebUI admin password.</div>
+              <form class="pw-form" @submit.prevent="doChangePassword">
+                <input v-model="oldPassword" type="password" class="form-input narrow" placeholder="Current password" autocomplete="current-password" />
+                <input v-model="newPassword" type="password" class="form-input narrow" placeholder="New password" autocomplete="new-password" />
+                <input v-model="confirmPassword" type="password" class="form-input narrow" placeholder="Confirm new password" autocomplete="new-password" />
+                <p v-if="pwError" class="form-error">{{ pwError }}</p>
+                <p v-if="pwSuccess" class="form-success">{{ pwSuccess }}</p>
+                <div>
+                  <button type="submit" class="btn btn-secondary btn-small" :disabled="pwLoading">
+                    {{ pwLoading ? 'Changing...' : 'Change password' }}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Logs -->
+            <div v-if="show('log-events')" id="set-log-events" class="setting-block">
+              <div class="setting-label">Event log</div>
+              <div class="setting-hint">Recent hub events (last 200).</div>
+              <EventLog />
+            </div>
+          </section>
+        </template>
+      </main>
     </div>
   </div>
 </template>
@@ -174,6 +175,89 @@ import EventLog from './EventLog.vue'
 
 const store = useHubStore()
 
+/* ---- Sidebar tree model ---- */
+interface TreeItem {
+  id: string
+  title: string
+  haystack: string
+}
+interface TreeCat {
+  id: string
+  title: string
+  items: TreeItem[]
+}
+
+const tree: TreeCat[] = [
+  {
+    id: 'hub',
+    title: 'Hub',
+    items: [
+      { id: 'hub-connection', title: 'Connection', haystack: 'broker mqtt connection permit join' },
+      { id: 'hub-network', title: 'Network', haystack: 'devices channel network zigbee' },
+      { id: 'hub-software', title: 'Software', haystack: 'zigbee2mqtt coordinator version firmware zboss' },
+      { id: 'hub-uptime', title: 'Uptime', haystack: 'uptime' },
+    ],
+  },
+  {
+    id: 'commands',
+    title: 'Commands',
+    items: [
+      { id: 'cmd-transition', title: 'Transition', haystack: 'transition color temperature brightness smoothing seconds' },
+      { id: 'cmd-offline', title: 'Offline detection', haystack: 'offline timeout liveness availability ping minutes' },
+    ],
+  },
+  {
+    id: 'widgets',
+    title: 'Widgets',
+    items: [
+      { id: 'wdg-import', title: 'Import', haystack: 'widget import zip package' },
+      { id: 'wdg-installed', title: 'Installed', haystack: 'widget installed remove delete' },
+    ],
+  },
+  {
+    id: 'security',
+    title: 'Security',
+    items: [{ id: 'sec-password', title: 'Password', haystack: 'password change account security' }],
+  },
+  { id: 'logs', title: 'Logs', items: [{ id: 'log-events', title: 'Event log', haystack: 'event log hub messages' }] },
+]
+
+const query = ref('')
+const expanded = ref<Set<string>>(new Set(tree.map((c) => c.id)))
+
+function show(itemId: string): boolean {
+  const q = query.value.trim().toLowerCase()
+  if (!q) return true
+  const item = tree.flatMap((c) => c.items).find((i) => i.id === itemId)
+  return !!item && item.haystack.includes(q)
+}
+
+const visibleTree = computed<TreeCat[]>(() =>
+  tree
+    .map((cat) => ({ ...cat, items: cat.items.filter((i) => show(i.id)) }))
+    .filter((cat) => cat.items.length > 0),
+)
+
+function catVisible(cat: TreeCat): boolean {
+  return cat.items.some((i) => show(i.id))
+}
+
+function isExpanded(catId: string): boolean {
+  return query.value.trim() !== '' || expanded.value.has(catId)
+}
+
+function toggleCat(catId: string) {
+  const next = new Set(expanded.value)
+  if (next.has(catId)) next.delete(catId)
+  else next.add(catId)
+  expanded.value = next
+}
+
+function scrollToItem(itemId: string) {
+  document.getElementById(`set-${itemId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+/* ---- Hub info ---- */
 async function doPermitJoin() {
   if (!hubInfo.value?.connected) return
   store.logEvent('Permit join sent (180s)')
@@ -185,7 +269,6 @@ async function doPermitJoin() {
   }
 }
 
-/* ---- Hub info panel ---- */
 const hubInfo = ref<api.HubInfo | null>(null)
 let hubTimer: ReturnType<typeof setInterval> | null = null
 
@@ -220,7 +303,7 @@ onUnmounted(() => {
   if (hubTimer) clearInterval(hubTimer)
 })
 
-/* ---- Transitions & liveness defaults ---- */
+/* ---- Commands settings ---- */
 const transitionInput = ref(0.5)
 const availabilityInput = ref(1)
 const settingsError = ref('')
@@ -317,6 +400,7 @@ onMounted(loadWidgets)
 // Reload the list whenever the backend reports an import/delete elsewhere.
 watch(() => store.state.widgetsTick, () => void loadWidgets())
 
+/* ---- Password ---- */
 const oldPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -352,61 +436,130 @@ async function doChangePassword() {
 </script>
 
 <style scoped>
-.settings {
+.settings-v2 {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 12px;
 }
 
-
-.control-panel {
-  background: rgba(255,255,255,0.05);
-  border-radius: 12px;
-  padding: 20px;
-  backdrop-filter: blur(10px);
-  transition: opacity 0.3s;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+.settings-search .search-input {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  color: #fff;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
 }
-.panel-header {
+.settings-search .search-input:focus { border-color: #00ff88; }
+
+.settings-body {
   display: flex;
-  justify-content: space-between;
+  gap: 0;
+  align-items: flex-start;
+}
+
+/* Sidebar tree */
+.settings-tree {
+  width: 230px;
+  flex-shrink: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  padding-right: 10px;
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+  position: sticky;
+  top: 8px;
+}
+.tree-cat { margin-bottom: 2px; }
+.tree-cat-header {
+  display: flex;
   align-items: center;
-  margin-bottom: 15px;
-  flex-shrink: 0;
-}
-.panel-title {
-  font-size: 1rem;
-  color: #aaa;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  flex-shrink: 0;
-  margin-bottom: 15px;
-}
-.panel-header .panel-title { margin-bottom: 0; }
-
-.info-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-}
-.info-item {
-  background: rgba(0,0,0,0.2);
-  padding: 12px;
-  border-radius: 8px;
-}
-.info-label {
-  font-size: 0.65rem;
-  text-transform: uppercase;
-  color: #888;
-  margin-bottom: 4px;
-  letter-spacing: 0.5px;
-}
-.info-value {
-  font-size: 0.95rem;
+  gap: 6px;
+  width: 100%;
+  background: none;
+  border: none;
+  color: #ddd;
+  font-size: 0.85rem;
   font-weight: 600;
+  padding: 5px 6px;
+  cursor: pointer;
+  text-align: left;
 }
+.tree-cat-header:hover { color: #fff; }
+.chev {
+  display: inline-block;
+  font-size: 0.7rem;
+  color: #888;
+  transition: transform 0.15s;
+}
+.chev.open { transform: rotate(90deg); }
+.tree-items { margin-left: 16px; }
+.tree-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  color: #999;
+  font-size: 0.8rem;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.tree-item:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.05);
+  border-left-color: #00ff88;
+}
+.tree-empty { color: #888; font-size: 0.8rem; padding: 8px; }
+
+/* Content */
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  padding-left: 24px;
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+}
+.settings-section { margin-bottom: 28px; }
+.section-title {
+  font-size: 1.15rem;
+  color: #eee;
+  margin: 0 0 14px;
+}
+.setting-block {
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.setting-block:last-child { border-bottom: none; }
+.setting-label { font-weight: 600; font-size: 0.9rem; margin-bottom: 4px; color: #fff; }
+.setting-hint {
+  color: #888;
+  font-size: 0.78rem;
+  margin-bottom: 8px;
+  line-height: 1.45;
+}
+.kv { display: flex; gap: 10px; margin-bottom: 6px; font-size: 0.85rem; }
+.kv .k { color: #888; min-width: 130px; }
+.kv .v { color: #fff; font-weight: 600; }
+.settings-actions { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+
+.form-input {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  color: #fff;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.form-input:focus { border-color: #00ff88; }
+.form-input.narrow { width: 220px; max-width: 100%; }
 
 .btn {
   padding: 8px 16px;
@@ -420,34 +573,21 @@ async function doChangePassword() {
   letter-spacing: 0.5px;
 }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.btn-small {
-  padding: 5px 10px;
-  font-size: 11px;
+.btn-small { padding: 5px 10px; font-size: 11px; }
+.btn-secondary { background: rgba(255, 255, 255, 0.1); color: white; }
+.btn-secondary:hover:not(:disabled) { background: rgba(255, 255, 255, 0.15); }
+.btn-danger-ghost {
+  background: transparent;
+  border: 1px solid rgba(255, 68, 68, 0.5);
+  color: #ff6666;
 }
-.btn-secondary {
-  background: rgba(255,255,255,0.1);
-  color: white;
-}
-.btn-secondary:hover:not(:disabled) { background: rgba(255,255,255,0.15); }
+.btn-danger-ghost:hover:not(:disabled) { background: rgba(255, 68, 68, 0.12); }
 
-/* Custom widgets */
-.panel-hint {
-  color: #888;
-  font-size: 0.8rem;
-  margin-bottom: 12px;
-  line-height: 1.4;
-}
-.import-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-}
-.file-input {
-  color: #ccc;
-  font-size: 0.8rem;
-}
+.form-error { color: #ff4444; font-size: 0.85rem; margin-top: 6px; }
+.form-success { color: #00ff88; font-size: 0.85rem; margin-top: 6px; }
+
+.import-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.file-input { color: #ccc; font-size: 0.8rem; }
 .file-input::file-selector-button {
   background: rgba(255, 255, 255, 0.1);
   border: none;
@@ -458,14 +598,9 @@ async function doChangePassword() {
   cursor: pointer;
   font-size: 0.8rem;
 }
-.file-input::file-selector-button:hover {
-  background: rgba(255, 255, 255, 0.15);
-}
-.widget-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+.file-input::file-selector-button:hover { background: rgba(255, 255, 255, 0.15); }
+
+.widget-list { display: flex; flex-direction: column; gap: 8px; }
 .widget-row {
   display: flex;
   align-items: center;
@@ -475,22 +610,9 @@ async function doChangePassword() {
   border-radius: 8px;
   padding: 10px 12px;
 }
-.widget-row-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.widget-row-name {
-  color: #fff;
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-.widget-row-meta {
-  color: #ff77aa;
-  font-size: 0.72rem;
-  font-family: monospace;
-}
+.widget-row-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.widget-row-name { color: #fff; font-weight: 600; font-size: 0.9rem; }
+.widget-row-meta { color: #ff77aa; font-size: 0.72rem; font-family: monospace; }
 .widget-row-desc {
   color: #888;
   font-size: 0.78rem;
@@ -498,47 +620,18 @@ async function doChangePassword() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.btn-danger-ghost {
-  background: transparent;
-  border: 1px solid rgba(255, 68, 68, 0.5);
-  color: #ff6666;
-}
-.btn-danger-ghost:hover:not(:disabled) {
-  background: rgba(255, 68, 68, 0.12);
-}
 
-/* Change password form */
-.pw-form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 480px;
-}
-.form-label {
-  display: block;
-  font-size: 0.65rem;
-  text-transform: uppercase;
-  color: #888;
-  letter-spacing: 0.5px;
-  margin-bottom: 4px;
-}
-.form-input {
-  width: 100%;
-  background: rgba(0,0,0,0.3);
-  border: 1px solid rgba(255,255,255,0.15);
-  border-radius: 6px;
-  color: #fff;
-  padding: 8px 10px;
-  font-size: 13px;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.2s;
-}
-.form-input:focus { border-color: #00ff88; }
-.form-error { color: #ff4444; font-size: 0.85rem; }
-.form-success { color: #00ff88; font-size: 0.85rem; }
+.pw-form { display: flex; flex-direction: column; gap: 10px; max-width: 480px; }
 
 @media (max-width: 768px) {
-  .info-grid { grid-template-columns: 1fr; }
+  .settings-body { flex-direction: column; }
+  .settings-tree {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    max-height: 200px;
+    position: static;
+  }
+  .settings-main { padding-left: 0; max-height: none; }
 }
 </style>
