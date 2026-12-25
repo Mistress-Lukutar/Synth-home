@@ -229,8 +229,10 @@ let panGesture: PanGesture | null = null
 
 function onCanvasPointerDown(e: PointerEvent): void {
   // Only fires for presses on the canvas background: slots and handles
-  // stop propagation of their own pointerdowns.
-  const pan = e.button === 1 || (dash.state.editMode && e.button === 0)
+  // stop propagation of their own pointerdowns. Panning is an edit-mode
+  // gesture only — view mode stays static (zoom still works everywhere).
+  if (!dash.state.editMode) return
+  const pan = e.button === 0 || e.button === 1
   if (!pan) return
   e.preventDefault()
   panGesture = {
