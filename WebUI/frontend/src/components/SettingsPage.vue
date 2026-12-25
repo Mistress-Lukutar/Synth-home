@@ -38,7 +38,7 @@
             <h2 class="section-title">{{ cat.title }}</h2>
 
             <!-- Hub / Connection -->
-            <div v-if="show('hub-connection')" id="set-hub-connection" class="setting-block">
+            <div v-if="inCat(cat, 'hub-connection')" id="set-hub-connection" class="setting-block">
               <div class="setting-label">Connection</div>
               <div class="setting-hint">MQTT broker link to Zigbee2MQTT.</div>
               <div class="kv"><span class="k">Broker</span><span class="v">{{ hubInfo?.broker ?? '-' }} · {{ hubInfo?.connected ? 'connected' : 'disconnected' }}</span></div>
@@ -47,7 +47,7 @@
             </div>
 
             <!-- Hub / Network -->
-            <div v-if="show('hub-network')" id="set-hub-network" class="setting-block">
+            <div v-if="inCat(cat, 'hub-network')" id="set-hub-network" class="setting-block">
               <div class="setting-label">Network</div>
               <div class="setting-hint">Zigbee network identity and size.</div>
               <div class="kv"><span class="k">Devices</span><span class="v">{{ store.state.devices.length }}</span></div>
@@ -55,7 +55,7 @@
             </div>
 
             <!-- Hub / Software -->
-            <div v-if="show('hub-software')" id="set-hub-software" class="setting-block">
+            <div v-if="inCat(cat, 'hub-software')" id="set-hub-software" class="setting-block">
               <div class="setting-label">Software</div>
               <div class="setting-hint">Coordinator and bridge versions.</div>
               <div class="kv"><span class="k">Zigbee2MQTT</span><span class="v">{{ hubInfo?.z2m_version ?? '-' }}</span></div>
@@ -63,14 +63,14 @@
             </div>
 
             <!-- Hub / Uptime -->
-            <div v-if="show('hub-uptime')" id="set-hub-uptime" class="setting-block">
+            <div v-if="inCat(cat, 'hub-uptime')" id="set-hub-uptime" class="setting-block">
               <div class="setting-label">Uptime</div>
               <div class="setting-hint">Zigbee2MQTT process uptime.</div>
               <div class="kv"><span class="k">Uptime</span><span class="v">{{ fmtUptime(hubInfo?.uptime_s) }}</span></div>
             </div>
 
             <!-- Commands / Transition -->
-            <div v-if="show('cmd-transition')" id="set-cmd-transition" class="setting-block">
+            <div v-if="inCat(cat, 'cmd-transition')" id="set-cmd-transition" class="setting-block">
               <div class="setting-label">Transition</div>
               <div class="setting-hint">
                 Transition time (seconds) for color, temperature and brightness
@@ -80,7 +80,7 @@
             </div>
 
             <!-- Commands / Offline detection -->
-            <div v-if="show('cmd-offline')" id="set-cmd-offline" class="setting-block">
+            <div v-if="inCat(cat, 'cmd-offline')" id="set-cmd-offline" class="setting-block">
               <div class="setting-label">Offline detection</div>
               <div class="setting-hint">
                 Mains devices without reports for this many minutes get pinged;
@@ -95,7 +95,7 @@
             </div>
 
             <!-- Widgets / Import -->
-            <div v-if="show('wdg-import')" id="set-wdg-import" class="setting-block">
+            <div v-if="inCat(cat, 'wdg-import')" id="set-wdg-import" class="setting-block">
               <div class="setting-label">Import widget</div>
               <div class="setting-hint">
                 Install a widget package (.zip with manifest and design module).
@@ -118,7 +118,7 @@
             </div>
 
             <!-- Widgets / Installed -->
-            <div v-if="show('wdg-installed')" id="set-wdg-installed" class="setting-block">
+            <div v-if="inCat(cat, 'wdg-installed')" id="set-wdg-installed" class="setting-block">
               <div class="setting-label">Installed widgets</div>
               <div v-if="widgets.length" class="widget-list">
                 <div v-for="w in widgets" :key="w.id" class="widget-row">
@@ -136,7 +136,7 @@
             </div>
 
             <!-- Security / Password -->
-            <div v-if="show('sec-password')" id="set-sec-password" class="setting-block">
+            <div v-if="inCat(cat, 'sec-password')" id="set-sec-password" class="setting-block">
               <div class="setting-label">Password</div>
               <div class="setting-hint">Change the WebUI admin password.</div>
               <form class="pw-form" @submit.prevent="doChangePassword">
@@ -154,7 +154,7 @@
             </div>
 
             <!-- Logs -->
-            <div v-if="show('log-events')" id="set-log-events" class="setting-block">
+            <div v-if="inCat(cat, 'log-events')" id="set-log-events" class="setting-block">
               <div class="setting-label">Event log</div>
               <div class="setting-hint">Recent hub events (last 200).</div>
               <EventLog />
@@ -230,6 +230,12 @@ function show(itemId: string): boolean {
   if (!q) return true
   const item = tree.flatMap((c) => c.items).find((i) => i.id === itemId)
   return !!item && item.haystack.includes(q)
+}
+
+/* Content blocks must render only inside their own category section —
+ * otherwise every category repeats the full block list (duplicates). */
+function inCat(cat: TreeCat, itemId: string): boolean {
+  return cat.items.some((i) => i.id === itemId)
 }
 
 const visibleTree = computed<TreeCat[]>(() =>
