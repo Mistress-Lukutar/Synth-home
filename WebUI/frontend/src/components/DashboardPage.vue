@@ -15,15 +15,16 @@
       </div>
     </div>
     <div v-if="dash.state.editMode" class="edit-hint">
-      Drag panels to move · corner/edge handles to resize · click a widget to edit its properties
+      Drag panels to move · corner/edge handles to resize · drag background to pan · wheel to zoom · click a widget to edit its properties
     </div>
 
-    <!-- Canvas + properties sidebar -->
+    <!-- Canvas + properties sidebar (fixed while editing so selecting never
+         reflows or covers the scene) -->
     <div class="dash-body">
       <div class="canvas-wrap">
         <DashboardCanvas />
       </div>
-      <PropertiesSidebar v-if="dash.state.editMode && dash.state.selection" />
+      <PropertiesSidebar v-if="dash.state.editMode" />
     </div>
 
     <!-- Node graph editor modal -->

@@ -1,5 +1,5 @@
 <template>
-  <aside v-if="sel" class="props-sidebar">
+  <aside class="props-sidebar">
     <!-- ================= Panel selection ================= -->
     <template v-if="panelSel">
       <div class="props-title">Panel</div>
@@ -145,6 +145,7 @@
       </template>
     </template>
     <div v-else-if="sel && sel.kind === 'widget'" class="props-empty">Loading…</div>
+    <div v-else class="props-empty">Select a panel or widget on the canvas.</div>
   </aside>
 </template>
 
@@ -433,6 +434,10 @@ function setWidgetRotation(rot: Rotation): void {
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
+  /* Fixed while editing: stays visible instead of scrolling away. */
+  position: sticky;
+  top: 8px;
+  max-height: calc(100vh - 160px);
 }
 
 .props-title {

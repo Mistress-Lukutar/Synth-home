@@ -21,8 +21,6 @@
           <button class="btn-icon" title="Toggle enabled" @click="toggleEnabled">
             {{ panel.is_enabled ? '●' : '○' }}
           </button>
-          <button class="btn-icon" title="Edit graph" @click="$emit('edit', panel.id)">✎</button>
-          <button class="btn-icon" title="Delete" @click="$emit('delete', panel.id)">×</button>
         </div>
       </template>
     </div>
@@ -175,8 +173,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'edit', id: number): void
-  (e: 'delete', id: number): void
   (e: 'update', id: number, data: Partial<Panel>): void
   (e: 'select-widget', nodeId: string | null): void
   (e: 'widget-layout', nodeId: string, layout: WidgetLayout): void
@@ -478,8 +474,10 @@ function onWidgetPointerDown(e: PointerEvent, nodeId: string): void {
 function onWidgetPointerMove(e: PointerEvent): void {
   const g = widgetMove
   if (!g) return
-  const dxU = Math.round((e.clientX - g.startX) / GRID_PX)
-  const dyU = Math.round((e.clientY - g.startY) / GRID_PX)
+  // Screen deltas map to grid units through the scene zoom.
+  const z = dash.state.camera.zoom
+  const dxU = Math.round((e.clientX - g.startX) / (GRID_PX * z))
+  const dyU = Math.round((e.clientY - g.startY) / (GRID_PX * z))
   // Rotate the screen delta into the widget's local frame (by -rot), same as
   // the resize gesture, so diagonal moves stay intuitive when rotated.
   let ldx = dxU
@@ -548,8 +546,9 @@ function onWidgetHandleDown(e: PointerEvent, nodeId: string, handle: WidgetHandl
 function onWidgetHandleMove(e: PointerEvent): void {
   const g = widgetResize
   if (!g) return
-  const dxU = Math.round((e.clientX - g.startX) / GRID_PX)
-  const dyU = Math.round((e.clientY - g.startY) / GRID_PX)
+  const z = dash.state.camera.zoom
+  const dxU = Math.round((e.clientX - g.startX) / (GRID_PX * z))
+  const dyU = Math.round((e.clientY - g.startY) / (GRID_PX * z))
   // Rotate the screen delta into the widget's local frame (by -rot).
   let ldx = dxU
   let ldy = dyU

@@ -3,52 +3,55 @@
     ref="rootEl"
     class="canvas"
     :class="{ editing: dash.state.editMode }"
-    :style="{ height: dash.canvasHeightPx + 'px' }"
+    :style="viewportStyle"
     @pointerdown="onCanvasPointerDown"
+    @pointermove="onCanvasPointerMove"
+    @pointerup="onCanvasPointerUp"
+    @wheel.prevent="onWheel"
   >
-    <div
-      v-for="(p, i) in dash.sortedPanels"
-      :key="p.id"
-      class="panel-slot"
-      :class="{
-        selected: isSelected(p.id),
-        related: isRelated(p.id),
-        disabled: !p.is_enabled,
-        interactive: dash.state.editMode,
-      }"
-      :style="slotStyle(p)"
-      @pointerdown="onSlotPointerDown($event, p)"
-      @pointermove="onSlotPointerMove"
-      @pointerup="onSlotPointerUp"
-    >
-      <PanelCard
-        class="slot-card"
-        :panel="p"
-        :edit-mode="dash.state.editMode"
-        :selected-node-id="selectedNodeIdFor(p.id)"
-        @edit="dash.requestEditGraph(p.id)"
-        @delete="onDeletePanel(p.id)"
-        @update="(id, data) => onUpdatePanel(id, data)"
-        @select-widget="(nid) => onSelectWidget(p.id, nid)"
-        @widget-layout="(nid, layout) => onWidgetLayout(p.id, nid, layout)"
-      />
-      <template v-if="dash.state.editMode && isSelected(p.id)">
-        <div
-          v-for="h in HANDLE_IDS"
-          :key="h"
-          class="resize-handle"
-          :style="handleStyle(h)"
-          @pointerdown="onHandlePointerDown($event, p, h)"
-          @pointermove="onHandlePointerMove"
-          @pointerup="onHandlePointerUp"
+    <div class="canvas-scene" :style="sceneStyle">
+      <div
+        v-for="(p, i) in dash.sortedPanels"
+        :key="p.id"
+        class="panel-slot"
+        :class="{
+          selected: isSelected(p.id),
+          related: isRelated(p.id),
+          disabled: !p.is_enabled,
+          interactive: dash.state.editMode,
+        }"
+        :style="slotStyle(p)"
+        @pointerdown="onSlotPointerDown($event, p)"
+        @pointermove="onSlotPointerMove"
+        @pointerup="onSlotPointerUp"
+      >
+        <PanelCard
+          class="slot-card"
+          :panel="p"
+          :edit-mode="dash.state.editMode"
+          :selected-node-id="selectedNodeIdFor(p.id)"
+          @update="(id, data) => onUpdatePanel(id, data)"
+          @select-widget="(nid) => onSelectWidget(p.id, nid)"
+          @widget-layout="(nid, layout) => onWidgetLayout(p.id, nid, layout)"
         />
-      </template>
+        <template v-if="dash.state.editMode && isSelected(p.id)">
+          <div
+            v-for="h in HANDLE_IDS"
+            :key="h"
+            class="resize-handle"
+            :style="handleStyle(h)"
+            @pointerdown="onHandlePointerDown($event, p, h)"
+            @pointermove="onHandlePointerMove"
+            @pointerup="onHandlePointerUp"
+          />
+        </template>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useDashboard, GRID_PX } from '../composables/useDashboard'
 import type { Box, WidgetLayout } from '../composables/useDashboard'
 import { useHubStore } from '../composables/useHubStore'
@@ -140,15 +143,6 @@ function onSelectWidget(panelId: number, nodeId: string | null): void {
   else dash.clearSelection()
 }
 
-async function onDeletePanel(panelId: number): Promise<void> {
-  if (!confirm('Delete this panel?')) return
-  try {
-    await dash.deletePanel(panelId)
-  } catch (e: any) {
-    store.logEvent('Delete panel error: ' + e.message)
-  }
-}
-
 async function onUpdatePanel(panelId: number, data: Partial<Panel>): Promise<void> {
   try {
     await dash.patchPanel(panelId, data)
@@ -184,11 +178,95 @@ interface Gesture {
 let moveGesture: Gesture | null = null
 let resizeGesture: (Gesture & { handle: HandleId }) | null = null
 
+/* ---- scene camera (pan/zoom) ----
+ * The scene is a transformed layer inside the viewport; the viewport keeps
+ * its size, the grid background follows the camera so it pans/zooms with it.
+ * Left-drag on the background pans in edit mode (a click without movement
+ * still clears the selection); middle-drag pans in any mode; the wheel
+ * zooms around the cursor. */
+
+const ZOOM_MIN = 0.2
+const ZOOM_MAX = 3
+
+const viewportStyle = computed(() => {
+  const { x, y, zoom: z } = dash.state.camera
+  return {
+    height: dash.canvasHeightPx + 'px',
+    backgroundPosition: `${x}px ${y}px`,
+    backgroundSize: `${10 * z}px ${10 * z}px, ${10 * z}px ${10 * z}px, ${100 * z}px ${100 * z}px, ${100 * z}px ${100 * z}px`,
+  }
+})
+
+const sceneStyle = computed(() => {
+  const { x, y, zoom: z } = dash.state.camera
+  return { transform: `translate(${x}px, ${y}px) scale(${z})` }
+})
+
+function onWheel(e: WheelEvent): void {
+  const rect = rootEl.value?.getBoundingClientRect()
+  if (!rect) return
+  const cx = e.clientX - rect.left
+  const cy = e.clientY - rect.top
+  const cam = dash.state.camera
+  const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1
+  const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, cam.zoom * factor))
+  if (next === cam.zoom) return
+  // Keep the world point under the cursor fixed while zooming.
+  const wx = (cx - cam.x) / cam.zoom
+  const wy = (cy - cam.y) / cam.zoom
+  dash.setCamera({ zoom: next, x: cx - wx * next, y: cy - wy * next })
+}
+
+interface PanGesture {
+  startX: number
+  startY: number
+  camX: number
+  camY: number
+  moved: boolean
+}
+
+let panGesture: PanGesture | null = null
+
 function onCanvasPointerDown(e: PointerEvent): void {
-  if (!dash.state.editMode) return
   // Only fires for presses on the canvas background: slots and handles
   // stop propagation of their own pointerdowns.
-  dash.clearSelection()
+  const pan = e.button === 1 || (dash.state.editMode && e.button === 0)
+  if (!pan) return
+  e.preventDefault()
+  panGesture = {
+    startX: e.clientX,
+    startY: e.clientY,
+    camX: dash.state.camera.x,
+    camY: dash.state.camera.y,
+    moved: false,
+  }
+  try {
+    rootEl.value?.setPointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers cannot be captured
+  }
+}
+
+function onCanvasPointerMove(e: PointerEvent): void {
+  const g = panGesture
+  if (!g) return
+  const dx = e.clientX - g.startX
+  const dy = e.clientY - g.startY
+  if (Math.abs(dx) > 2 || Math.abs(dy) > 2) g.moved = true
+  dash.setCamera({ x: g.camX + dx, y: g.camY + dy })
+}
+
+function onCanvasPointerUp(e: PointerEvent): void {
+  const g = panGesture
+  if (!g) return
+  panGesture = null
+  try {
+    rootEl.value?.releasePointerCapture(e.pointerId)
+  } catch {
+    // synthetic pointers may not have a capture to release
+  }
+  // A left press that never moved is a background click: clear selection.
+  if (!g.moved && dash.state.editMode && e.button === 0) dash.clearSelection()
 }
 
 /* ---- undo/redo shortcuts ---- */
@@ -200,6 +278,9 @@ function isTypingTarget(t: EventTarget | null): boolean {
 
 function onGlobalKeyDown(e: KeyboardEvent): void {
   if (isTypingTarget(e.target)) return
+  // While the node graph editor modal is open it owns ctrl+z/y; running the
+  // scene history at the same time would undo both layers at once.
+  if (dash.state.editingPanelId !== null) return
   if (!(e.ctrlKey || e.metaKey)) return
   const k = e.key.toLowerCase()
   if (k === 'z' && !e.shiftKey) {
@@ -212,9 +293,11 @@ function onGlobalKeyDown(e: KeyboardEvent): void {
 }
 
 function gridDelta(e: PointerEvent, g: Gesture): { dxU: number; dyU: number } {
+  // Screen deltas map to grid units through the scene zoom.
+  const z = dash.state.camera.zoom
   return {
-    dxU: Math.round((e.clientX - g.startX) / GRID_PX),
-    dyU: Math.round((e.clientY - g.startY) / GRID_PX),
+    dxU: Math.round((e.clientX - g.startX) / (GRID_PX * z)),
+    dyU: Math.round((e.clientY - g.startY) / (GRID_PX * z)),
   }
 }
 
@@ -306,6 +389,13 @@ async function onHandlePointerUp(e: PointerEvent): Promise<void> {
   position: relative;
   width: 100%;
   overflow: hidden;
+}
+
+/* Camera-transformed scene layer; slots position against it. */
+.canvas-scene {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
 }
 
 /* Edit-mode grid: minor lines every 10px, major every 100px. */

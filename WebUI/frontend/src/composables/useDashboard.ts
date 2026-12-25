@@ -54,6 +54,8 @@ interface DashboardState {
   layoutOverrides: Record<number, Box>
   /** Bumped after every graph save; PanelCards reload on change. */
   graphTick: number
+  /** Scene camera: pan offset in px + zoom factor (DashboardCanvas). */
+  camera: { x: number; y: number; zoom: number }
 }
 
 const hub = useHubStore()
@@ -65,6 +67,7 @@ const state = reactive<DashboardState>({
   canvasWidthPx: 0,
   layoutOverrides: {},
   graphTick: 0,
+  camera: { x: 0, y: 0, zoom: 1 },
 })
 
 /* ---- geometry helpers ---- */
@@ -333,6 +336,11 @@ function setCanvasWidth(px: number): void {
   state.canvasWidthPx = px
 }
 
+/** Merge camera pan/zoom changes (DashboardCanvas gestures). */
+function setCamera(patch: Partial<{ x: number; y: number; zoom: number }>): void {
+  state.camera = { ...state.camera, ...patch }
+}
+
 /** Bump graphTick after a save that bypassed patchGraphNode (NodeEditor). */
 function bumpGraphTick(): void {
   state.graphTick += 1
@@ -362,6 +370,7 @@ export function useDashboard() {
     toggleEditMode,
     requestEditGraph,
     setCanvasWidth,
+    setCamera,
     bumpGraphTick,
   })
 }
