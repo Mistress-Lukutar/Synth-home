@@ -195,11 +195,12 @@ function isTypingTarget(t: EventTarget | null): boolean {
 function onGlobalKeyDown(e: KeyboardEvent): void {
   if (isTypingTarget(e.target)) return
   if (!(e.ctrlKey || e.metaKey)) return
-  const k = e.key.toLowerCase()
-  if (k === 'z' && !e.shiftKey) {
+  // Match on physical keys (e.code) so shortcuts work on any keyboard
+  // layout — e.key depends on the active language.
+  if (e.code === 'KeyZ' && !e.shiftKey) {
     e.preventDefault()
     undoGraph()
-  } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+  } else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) {
     e.preventDefault()
     redoGraph()
   }

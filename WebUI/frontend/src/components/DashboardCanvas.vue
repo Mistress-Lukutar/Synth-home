@@ -181,9 +181,9 @@ let resizeGesture: (Gesture & { handle: HandleId }) | null = null
 /* ---- scene camera (pan/zoom) ----
  * The scene is a transformed layer inside the viewport; the viewport keeps
  * its size, the grid background follows the camera so it pans/zooms with it.
- * Left-drag on the background pans in edit mode (a click without movement
- * still clears the selection); middle-drag pans in any mode; the wheel
- * zooms around the cursor. */
+ * Pan and zoom are edit-mode gestures only: left-drag on the background
+ * pans (a click without movement still clears the selection), middle-drag
+ * pans too, the wheel zooms around the cursor. View mode stays static. */
 
 const ZOOM_MIN = 0.2
 const ZOOM_MAX = 3
@@ -203,6 +203,8 @@ const sceneStyle = computed(() => {
 })
 
 function onWheel(e: WheelEvent): void {
+  // Zoom is an edit-mode gesture; view mode stays static.
+  if (!dash.state.editMode) return
   const rect = rootEl.value?.getBoundingClientRect()
   if (!rect) return
   const cx = e.clientX - rect.left
@@ -284,11 +286,12 @@ function onGlobalKeyDown(e: KeyboardEvent): void {
   // scene history at the same time would undo both layers at once.
   if (dash.state.editingPanelId !== null) return
   if (!(e.ctrlKey || e.metaKey)) return
-  const k = e.key.toLowerCase()
-  if (k === 'z' && !e.shiftKey) {
+  // Match on physical keys (e.code) so shortcuts work on any keyboard
+  // layout — e.key depends on the active language.
+  if (e.code === 'KeyZ' && !e.shiftKey) {
     e.preventDefault()
     void dash.undo()
-  } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+  } else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) {
     e.preventDefault()
     void dash.redo()
   }

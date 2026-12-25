@@ -1035,7 +1035,8 @@ function onKeyDown(e: KeyboardEvent) {
     return
   }
 
-  if (e.key === 'c' && (e.ctrlKey || e.metaKey) && selection.length > 0) {
+  // Physical-key matching: Ctrl+C/V must work on any keyboard layout.
+  if (e.code === 'KeyC' && (e.ctrlKey || e.metaKey) && selection.length > 0) {
     e.preventDefault()
     const selectedSet = new Set(selection)
     const nodesToCopy = props.nodes.filter((n) => selectedSet.has(n.id))
@@ -1049,7 +1050,7 @@ function onKeyDown(e: KeyboardEvent) {
     return
   }
 
-  if (e.key === 'v' && (e.ctrlKey || e.metaKey) && clipboard.value) {
+  if (e.code === 'KeyV' && (e.ctrlKey || e.metaKey) && clipboard.value) {
     e.preventDefault()
     const { nodes: srcNodes, connections: srcConns } = clipboard.value
     const idMap: Record<string, string> = {}
