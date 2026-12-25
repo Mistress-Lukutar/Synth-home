@@ -6,7 +6,7 @@ from typing import Any
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.db_models import GraphConnection, GraphNode
+from app.models.db_models import GraphConnection, GraphNode, Panel
 from app.repositories.graph import (
     GraphConnectionRepository,
     GraphNodeRepository,
@@ -61,6 +61,13 @@ class GraphExecutor:
         Returns a result dict with ``success``, ``executed_nodes``, and optional
         ``error`` fields.
         """
+        # Disabled panels never execute: this is the single gate covering
+        # scheduler jobs, device-event handlers and UI input alike (including
+        # races where a trigger fires right after the panel is disabled).
+        panel = await db.get(Panel, panel_id)
+        if panel is None or not panel.is_enabled:
+            return {"success": False, "error": "Panel not found or disabled"}
+
         graph_repo = NodeGraphRepository(db)
         graph = await graph_repo.get_by_panel_id(panel_id)
         if not graph:

@@ -321,6 +321,9 @@ function clearSelection(): void {
 function setEditMode(v: boolean): void {
   state.editMode = v
   if (!v) state.selection = null
+  // The camera is an editing aid: leaving edit mode must not carry a
+  // zoomed/panned scene into view mode (and entering starts fresh).
+  state.camera = { x: 0, y: 0, zoom: 1 }
 }
 
 function toggleEditMode(): void {

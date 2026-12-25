@@ -41,7 +41,7 @@
           @pointermove="onWidgetPointerMove"
           @pointerup="onWidgetPointerUp"
         >
-          <div class="widget-inner" :class="innerClasses(node)">
+          <div class="widget-inner" :class="[innerClasses(node), { frozen: !panel.is_enabled }]">
             <template v-if="node.type === 'panel_switch_input'">
               <span class="control-label">{{ node.data.label || 'Switch' }}</span>
               <label class="switch">
@@ -109,6 +109,7 @@
                 :config="customConfigFor(node)"
                 :panel-id="panel.id"
                 :node-id="node.id"
+                :enabled="panel.is_enabled"
                 @button="(port) => onCustomButton(node.id, port)"
               />
               <div v-else class="custom-widget-fallback">
@@ -752,6 +753,11 @@ function onWidgetHandleUp(e: PointerEvent): void {
 }
 .widget-inner.output {
   justify-content: space-between;
+}
+
+/* Disabled panel: widgets render but accept no interaction (view mode). */
+.widget-inner.frozen {
+  pointer-events: none;
 }
 .widget-inner.chart {
   flex-direction: column;

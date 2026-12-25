@@ -206,8 +206,9 @@ repo content) holding two files:
   default-exports a component options object; a `template` string is compiled
   by the full Vue build (aliased in `vite.config.ts`). Props from `PanelCard`:
   `values` (input values keyed by port name), `config` (manifest param
-  defaults merged with inline node edits), `panelId`, `nodeId`; it emits
-  `button(port)`.
+  defaults merged with inline node edits), `panelId`, `nodeId`, `enabled`
+  (`panel.is_enabled` — self-running widgets must freeze their timers while
+  `false`, e.g. segment_clock); it emits `button(port)`.
 
 **Wiring.** The backend auto-prepends a reserved `trigger` flow input to every
 custom node. On a flow trigger the generic `CustomWidgetExecutor`
