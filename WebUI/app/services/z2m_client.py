@@ -155,6 +155,11 @@ class Z2mClient:
         self._ieee_to_name: dict[str, str] = {}
         # Last raw Z2M state per ieee, used to diff into state_change events.
         self._last_state: dict[str, dict[str, Any]] = {}
+        # Primary endpoint per ieee (OnOff-bearing, else first): Z2M state is
+        # flat, but the WebUI state schema is endpoint-keyed and the device
+        # card reads/writes under the topology endpoint id (some devices, e.g.
+        # Gledopto GL-C-008P, use non-1 ids like 11).
+        self._primary_ep: dict[str, int] = {}
         # Mapped device_list payload from the retained bridge/devices topic.
         self._devices_payload: list[dict[str, Any]] = []
         # Pending bridge request futures keyed by transaction id.
@@ -306,6 +311,7 @@ class Z2mClient:
                 continue
             self._name_to_ieee[name] = ieee
             self._ieee_to_name[ieee] = name
+            self._primary_ep[ieee] = self._primary_endpoint(raw.get("endpoints") or {})
             mapped.append(
                 {
                     "ieee_addr": ieee,
@@ -319,6 +325,31 @@ class Z2mClient:
         self._devices_payload = mapped
         logger.info("z2m_devices_synced", count=len(mapped))
         self._emit({"evt": "device_list", "devices": mapped})
+
+    @staticmethod
+    def _primary_endpoint(endpoints: dict[str, Any]) -> int:
+        """Pick the endpoint carrying On/Off (cluster 6), else the first one.
+
+        Z2M publishes flat per-device state; the WebUI stores it under the
+        topology endpoint id, so synthesis must use the same id the device
+        card reads and writes under.
+        """
+        ids: list[int] = []
+        with_onoff: list[int] = []
+        for ep_id_str, ep_data in endpoints.items():
+            try:
+                ep_id = int(ep_id_str)
+            except (TypeError, ValueError):
+                continue
+            ids.append(ep_id)
+            clusters = (ep_data or {}).get("clusters") or {}
+            names = list(clusters.get("input") or []) + list(clusters.get("output") or [])
+            if "genOnOff" in names:
+                with_onoff.append(ep_id)
+        ids.sort()
+        if with_onoff:
+            return min(with_onoff)
+        return ids[0] if ids else 1
 
     @staticmethod
     def _map_endpoints(endpoints: dict[str, Any]) -> list[dict[str, Any]]:
@@ -419,28 +450,30 @@ class Z2mClient:
             return
 
         previous = self._last_state.get(ieee) or {}
-        changes = self._synthesize_changes(state, previous)
+        changes = self._synthesize_changes(
+            state, previous, endpoint=self._primary_ep.get(ieee, 1)
+        )
         self._last_state[ieee] = state
         if changes:
             self._emit({"evt": "state_change", "ieee_addr": ieee, "ieee": ieee, "changes": changes})
 
     @staticmethod
     def _synthesize_changes(
-        state: dict[str, Any], previous: dict[str, Any]
+        state: dict[str, Any], previous: dict[str, Any], endpoint: int = 1
     ) -> list[dict[str, Any]]:
         """Translate changed Z2M state keys into firmware-style changes[].
 
         Units are converted to what DeviceStateManager expects on the wire
         (0.1 W for active power, mA for current, Wh for energy); Z2M values
-        are canonical (W, A, kWh). All changes land on endpoint 1 because Z2M
-        state is flat.
+        are canonical (W, A, kWh). Changes land on the device's primary
+        endpoint id (Z2M state is flat; the WebUI schema is endpoint-keyed).
         """
         changes: list[dict[str, Any]] = []
 
         def add(cluster_id: int, attr_id: int, value: Any) -> None:
             cluster_hex, attr_hex = _hex(cluster_id, attr_id)
             changes.append(
-                {"cluster": cluster_hex, "attribute": attr_hex, "endpoint": 1, "value": value}
+                {"cluster": cluster_hex, "attribute": attr_hex, "endpoint": endpoint, "value": value}
             )
 
         new_state = state.get("state")

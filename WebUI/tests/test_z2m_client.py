@@ -152,6 +152,31 @@ async def test_device_state_emits_state_change():
     assert received[0]["changes"][0]["cluster"] == "0x0006"
 
 
+async def test_state_changes_use_primary_endpoint():
+    """Devices with non-1 endpoint ids (e.g. Gledopto EP 11) must synthesize
+    state under that id so the device card resolves pending and renders."""
+    client = Z2mClient()
+    received: list[dict] = []
+    client.set_on_message(received.append)
+    client._handle_bridge_devices(
+        json.dumps(
+            [
+                {
+                    "ieee_address": "0xaa",
+                    "friendly_name": "strip",
+                    "type": "Router",
+                    "endpoints": {
+                        "11": {"clusters": {"input": ["genOnOff"], "output": ["genOnOff"]}}
+                    },
+                }
+            ]
+        )
+    )
+    client._handle_device_state("strip", json.dumps({"state": "ON"}))
+    assert received[-1]["evt"] == "state_change"
+    assert received[-1]["changes"][0]["endpoint"] == 11
+
+
 async def test_availability_maps_to_ping_result():
     client = Z2mClient()
     received: list[dict] = []

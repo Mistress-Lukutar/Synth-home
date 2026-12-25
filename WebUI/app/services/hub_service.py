@@ -357,8 +357,13 @@ class HubService:
             return None
         for dev in self._devices:
             if dev.get("ieee") == ieee:
-                ep_key = str(endpoint or 1)
-                return (dev.get("state") or {}).get(ep_key, {}).get(key)
+                state = dev.get("state") or {}
+                ep_state = state.get(str(endpoint or 1))
+                if ep_state is None and len(state) == 1:
+                    # Single-endpoint device: honor the configured endpoint
+                    # loosely (topology ids vary per device, e.g. 11).
+                    ep_state = next(iter(state.values()))
+                return (ep_state or {}).get(key)
         return None
 
     async def read_attr(
