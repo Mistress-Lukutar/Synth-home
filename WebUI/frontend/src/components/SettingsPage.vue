@@ -21,24 +21,36 @@
       </div>
     </div>
 
-    <!-- 2.5 Transitions -->
+    <!-- 2.5 Transitions & Liveness -->
     <div class="control-panel">
       <div class="panel-header">
-        <h2 class="panel-title">Transitions</h2>
+        <h2 class="panel-title">Transitions &amp; Liveness</h2>
       </div>
       <p class="panel-hint">
-        Default transition time (seconds) for color, color temperature and
-        brightness commands. Set 0 to disable smoothing.
+        Transition time (seconds) for color/temperature/brightness commands
+        (0 disables smoothing). Offline detection: mains devices that send no
+        reports for this many minutes get pinged; a failed ping marks them
+        offline.
       </p>
       <div v-if="settingsError" class="form-error">{{ settingsError }}</div>
       <div v-if="settingsSaved" class="form-success">Saved</div>
       <div class="import-row">
+        <label>Transition (s)</label>
         <input
           v-model.number="transitionInput"
           type="number"
           step="0.1"
           min="0"
           max="10"
+          class="form-input"
+        />
+        <label>Offline timeout (min)</label>
+        <input
+          v-model.number="availabilityInput"
+          type="number"
+          step="1"
+          min="1"
+          max="1440"
           class="form-input"
         />
         <button class="btn btn-secondary btn-small" @click="saveTransition">Save</button>
@@ -178,8 +190,9 @@ async function doPermitJoin() {
   }
 }
 
-/* ---- Transitions default ---- */
+/* ---- Transitions & liveness defaults ---- */
 const transitionInput = ref(0.5)
+const availabilityInput = ref(1)
 const settingsError = ref('')
 const settingsSaved = ref(false)
 
@@ -187,6 +200,7 @@ async function loadTransition() {
   try {
     const s = await api.getSettings()
     transitionInput.value = s.transition_seconds
+    availabilityInput.value = s.availability_timeout_min
   } catch (e: any) {
     settingsError.value = 'Failed to load settings: ' + (e.detail || e.message)
   }
@@ -196,8 +210,12 @@ async function saveTransition() {
   settingsError.value = ''
   settingsSaved.value = false
   try {
-    const s = await api.saveSettings({ transition_seconds: Number(transitionInput.value) })
+    const s = await api.saveSettings({
+      transition_seconds: Number(transitionInput.value),
+      availability_timeout_min: Number(availabilityInput.value),
+    })
     transitionInput.value = s.transition_seconds
+    availabilityInput.value = s.availability_timeout_min
     settingsSaved.value = true
     setTimeout(() => (settingsSaved.value = false), 2000)
   } catch (e: any) {

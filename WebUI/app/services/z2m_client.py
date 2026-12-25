@@ -645,6 +645,16 @@ class Z2mClient:
         )
         return {"ok": result.get("status") == "ok", "status": result.get("status", "timeout")}
 
+    async def set_availability_timeout(self, minutes: int) -> dict[str, Any]:
+        """Apply the Z2M availability active-device timeout at runtime.
+
+        Z2M's ``bridge/request/options`` applies settings hot (no restart);
+        the availability extension reads the timeout from live settings.
+        """
+        return await self._bridge_request(
+            "options", {"options": {"availability": {"active": {"timeout": minutes}}}}
+        )
+
     async def group_member_remove(self, group: str, device: str) -> dict[str, Any]:
         """Remove one device from a Z2M group."""
         result = await self._bridge_request(

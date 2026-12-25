@@ -492,6 +492,12 @@ class HubService:
             raise HubConnectionError()
         return await self._client.group_remove(name)
 
+    async def set_availability_timeout(self, minutes: int) -> dict[str, Any]:
+        """Apply the Z2M availability active-device timeout (hot, no restart)."""
+        if not self.is_connected():
+            raise HubConnectionError()
+        return await self._client.set_availability_timeout(minutes)
+
     # ------------------------------------------------------------------
     # Inbound hub messages
     # ------------------------------------------------------------------

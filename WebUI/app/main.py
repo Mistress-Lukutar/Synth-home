@@ -121,7 +121,7 @@ def create_app() -> FastAPI:
         hub_service.set_group_name_resolver(app.state.group_manager.get_group_name)
 
         # Apply the persisted transition default to the Z2M client.
-        from app.routers.settings import read_transition
+        from app.routers.settings import read_availability_timeout, read_transition
 
         z2m_client.set_transition_seconds(await read_transition())
 
@@ -206,6 +206,11 @@ def create_app() -> FastAPI:
             try:
                 await hub_service.connect(port_to_connect)
                 logger.info("auto_connect_successful", port=port_to_connect)
+                # Re-apply the persisted availability timeout (Z2M may have
+                # restarted since; the hot apply needs no restart here).
+                await hub_service.set_availability_timeout(
+                    await read_availability_timeout()
+                )
             except Exception as e:  # noqa: BLE001 — best-effort auto-connect
                 logger.warning("auto_connect_failed", error=str(e))
 
