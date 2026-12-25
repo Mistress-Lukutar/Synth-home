@@ -467,14 +467,13 @@ async function doChangePassword() {
   align-items: flex-start;
 }
 
-/* Sidebar tree */
+/* Sidebar tree — page-level scroll like the other tabs, no inner
+ * scrollbar (an inner one would make this tab's content narrower). */
 .settings-tree {
   width: 230px;
   flex-shrink: 0;
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   padding-right: 10px;
-  max-height: calc(100vh - 160px);
-  overflow-y: auto;
   position: sticky;
   top: 8px;
 }
@@ -526,8 +525,6 @@ async function doChangePassword() {
   flex: 1;
   min-width: 0;
   padding-left: 24px;
-  max-height: calc(100vh - 160px);
-  overflow-y: auto;
 }
 .settings-section { margin-bottom: 28px; }
 .section-title {
@@ -635,9 +632,8 @@ async function doChangePassword() {
     width: 100%;
     border-right: none;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    max-height: 200px;
     position: static;
   }
-  .settings-main { padding-left: 0; max-height: none; }
+  .settings-main { padding-left: 0; }
 }
 </style>
