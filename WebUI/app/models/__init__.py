@@ -4,11 +4,9 @@ from app.models.db_models import DeviceAlias, GraphConnection, GraphNode, NodeGr
 from app.models.schemas import (
     CommandRequest,
     ConnectionStatusResponse,
-    ConnectRequest,
     DeviceResponse,
     DevicesResponse,
     PermitJoinRequest,
-    PortsResponse,
     RenameRequest,
     RenameResponse,
     StatusResponse,
@@ -16,7 +14,6 @@ from app.models.schemas import (
 
 __all__ = [
     "CommandRequest",
-    "ConnectRequest",
     "ConnectionStatusResponse",
     "DeviceAlias",
     "DeviceResponse",
@@ -26,7 +23,6 @@ __all__ = [
     "NodeGraph",
     "Panel",
     "PermitJoinRequest",
-    "PortsResponse",
     "RenameRequest",
     "RenameResponse",
     "StatusResponse",

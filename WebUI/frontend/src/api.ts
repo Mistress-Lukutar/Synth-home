@@ -68,9 +68,6 @@ export const changePassword = (oldPassword: string, newPassword: string) =>
   api<{ ok: boolean }>('/api/auth/change_password', { method: 'POST', body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }) })
 export const logout = () => api<{ ok: boolean }>('/api/auth/logout', { method: 'POST' })
 
-export const listPorts = () => api<{ ports: string[] }>('/api/ports')
-export const connectPort = (port: string) => api<{ success: boolean; error?: string; data?: any }>('/api/connect', { method: 'POST', body: JSON.stringify({ port }) })
-export const disconnectPort = () => api<{ success: boolean }>('/api/disconnect', { method: 'POST' })
 export const getStatus = () => api<{ connected: boolean; port: string | null }>('/api/status')
 export const listDevices = () => api<{ success: boolean; devices: any[] }>('/api/devices')
 export const refreshDevices = () => api<{ success: boolean; devices: any[] }>('/api/devices/refresh', { method: 'POST' })

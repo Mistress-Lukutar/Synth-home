@@ -419,16 +419,6 @@ function stopSSE() {
   state.sseReconnectDelay = 1000
 }
 
-async function refreshPorts(): Promise<string[]> {
-  try {
-    const data = await api.listPorts()
-    return data.ports
-  } catch (e: any) {
-    logEvent('Failed to list ports: ' + e.message)
-    return []
-  }
-}
-
 function scheduleNextPoll() {
   if (state.pollTimer) clearTimeout(state.pollTimer)
   const delay = POLL_BASE_MS + Math.random() * POLL_JITTER_MS
@@ -438,40 +428,6 @@ function scheduleNextPoll() {
     await refreshDevices()
     if (state.isConnected) scheduleNextPoll()
   }, delay)
-}
-
-async function connect(port: string): Promise<boolean> {
-  try {
-    const data = await api.connectPort(port)
-    if (data.success) {
-      state.isConnected = true
-      state.currentPort = port
-      logEvent(`Connected: ${port}`)
-      startSSE()
-      await loadDevices()      // quick cache from DB
-      await refreshDevices()   // sync with hub and poll attributes
-      scheduleNextPoll()
-      return true
-    } else {
-      logEvent(data.error || 'Connection failed')
-      return false
-    }
-  } catch (e: any) {
-    logEvent('Connection error')
-    return false
-  }
-}
-
-async function disconnect() {
-  try {
-    await api.disconnectPort()
-  } catch {}
-  state.isConnected = false
-  state.currentPort = null
-  state.devices = []
-  clearPendingCommands()
-  stopSSE()
-  logEvent('Disconnected')
 }
 
 async function loadDevices() {
@@ -558,11 +514,8 @@ export function useHubStore() {
     state: readonly(state),
     logEvent,
     clearEvents: () => { state.events = [] },
-    connect,
-    disconnect,
     loadDevices,
     refreshDevices,
-    refreshPorts,
     restoreConnection,
     stopSSE,
   loadPanels,

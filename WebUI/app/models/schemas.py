@@ -3,10 +3,6 @@
 from pydantic import BaseModel, Field
 
 
-class ConnectRequest(BaseModel):
-    port: str = Field(
-        ..., min_length=1, description="MQTT broker URL (e.g. mqtt://127.0.0.1:1883)"
-    )
 
 
 class CommandRequest(BaseModel):
@@ -35,8 +31,6 @@ class DeviceResponse(BaseModel):
     online: bool = True
 
 
-class PortsResponse(BaseModel):
-    ports: list[str]
 
 
 class ConnectionStatusResponse(BaseModel):

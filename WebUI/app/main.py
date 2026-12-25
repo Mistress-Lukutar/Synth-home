@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, text
+from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import async_session, engine
@@ -18,7 +18,6 @@ from app.exceptions import setup_exception_handlers
 from app.middleware.logging import StructuredLoggingMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
-from app.models.db_models import SystemSetting
 from app.routers import (
     auth,
     connection,
@@ -184,23 +183,8 @@ def create_app() -> FastAPI:
         # Scheduler
         start_scheduler()
 
-        async def _get_last_port() -> str | None:
-            async with async_session() as db:
-                result = await db.execute(
-                    select(SystemSetting).where(SystemSetting.key == "last_connected_port")
-                )
-                setting = result.scalar_one_or_none()
-                return setting.value if setting else None
-
-        # Auto-connect to the broker (inside Uvicorn loop). A stale COM-port
-        # value from the serial era is ignored in favour of the default URL.
-        port_to_connect = settings_obj.auto_connect_port
-        if not port_to_connect:
-            last = await _get_last_port()
-            if last and last.startswith("mqtt"):
-                port_to_connect = last
-        if not port_to_connect:
-            port_to_connect = settings_obj.z2m_mqtt_server
+        # Auto-connect to the configured broker (inside Uvicorn loop).
+        port_to_connect = settings_obj.auto_connect_port or settings_obj.z2m_mqtt_server
         if port_to_connect:
             logger.info("auto_connecting_to_port", port=port_to_connect)
             try:

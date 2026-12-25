@@ -72,8 +72,7 @@ onMounted(async () => {
 })
 
 /* Logging in (or finishing the forced password change) happens inside the
- * same mount: load panels and restore the hub connection at that point.
- * ConnectionPanel also restores on its own mount; both are idempotent. */
+ * same mount: load panels and restore the hub connection at that point. */
 watch(
   () => [authStore.state.authenticated, authStore.state.mustChangePassword],
   ([authed, mustChange]) => {

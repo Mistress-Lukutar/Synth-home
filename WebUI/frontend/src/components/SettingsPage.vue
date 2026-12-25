@@ -1,9 +1,6 @@
 <template>
   <div class="settings">
-    <!-- 1. Connection -->
-    <ConnectionPanel />
-
-    <!-- 2. Hub -->
+    <!-- 1. Hub -->
     <div class="control-panel">
       <div class="panel-header">
         <h2 class="panel-title">Hub</h2>
@@ -173,7 +170,6 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useHubStore } from '../composables/useHubStore'
 import * as api from '../api'
 import type { CustomWidgetManifest } from '../api'
-import ConnectionPanel from './ConnectionPanel.vue'
 import EventLog from './EventLog.vue'
 
 const store = useHubStore()
@@ -362,11 +358,6 @@ async function doChangePassword() {
   gap: 20px;
 }
 
-/* ConnectionPanel carries its own 20px bottom margin from the old App.vue
- * layout; here the column gap handles the spacing instead. */
-.settings :deep(.connection-panel) {
-  margin-bottom: 0 !important;
-}
 
 .control-panel {
   background: rgba(255,255,255,0.05);

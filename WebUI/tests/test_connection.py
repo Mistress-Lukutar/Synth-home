@@ -7,15 +7,6 @@ Version: v0.2.0
 '''
 
 
-def test_list_ports_returns_broker(auth_client):
-    response = auth_client.get("/api/ports")
-    assert response.status_code == 200
-    data = response.json()
-    assert "ports" in data
-    assert isinstance(data["ports"], list)
-    # The test env blanks Z2M_MQTT_SERVER (no broker); production returns one.
-    for port in data["ports"]:
-        assert port.startswith("mqtt")
 
 
 def test_status_when_disconnected(auth_client):
