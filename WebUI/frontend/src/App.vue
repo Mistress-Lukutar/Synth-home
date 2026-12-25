@@ -8,7 +8,7 @@
         <img :src="'./favicon.svg'" alt="" class="logo" />
         <div>
           <h1>ZigbeeHUB</h1>
-          <p>USB Serial Zigbee Coordinator</p>
+          <p>Zigbee2MQTT Coordinator</p>
         </div>
       </div>
       <div class="header-right">

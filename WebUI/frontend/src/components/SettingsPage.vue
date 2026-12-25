@@ -357,7 +357,6 @@ async function doChangePassword() {
 
 <style scoped>
 .settings {
-  max-width: 1000px;
   display: flex;
   flex-direction: column;
   gap: 20px;
