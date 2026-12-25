@@ -3,20 +3,40 @@
     <!-- 1. Connection -->
     <ConnectionPanel />
 
-    <!-- 2. Network -->
+    <!-- 2. Hub -->
     <div class="control-panel">
       <div class="panel-header">
-        <h2 class="panel-title">Network</h2>
-        <button class="btn btn-secondary btn-small" @click="doPermitJoin" :disabled="!store.state.isConnected">Permit Join</button>
+        <h2 class="panel-title">Hub</h2>
+        <button class="btn btn-secondary btn-small" @click="doPermitJoin" :disabled="!hubInfo?.connected">Permit Join</button>
       </div>
       <div class="info-grid">
         <div class="info-item">
-          <div class="info-label">Network State</div>
-          <div class="info-value">{{ store.state.isConnected ? 'Open' : '-' }}</div>
+          <div class="info-label">Broker</div>
+          <div class="info-value">{{ hubInfo?.broker ?? '-' }} · {{ hubInfo?.connected ? 'connected' : 'disconnected' }}</div>
         </div>
         <div class="info-item">
-          <div class="info-label">Joined Devices</div>
+          <div class="info-label">Devices</div>
           <div class="info-value">{{ store.state.devices.length }}</div>
+        </div>
+        <div class="info-item">
+          <div class="info-label">Permit Join</div>
+          <div class="info-value">{{ hubInfo?.permit_join ? 'Open' : 'Closed' }}</div>
+        </div>
+        <div class="info-item">
+          <div class="info-label">Zigbee Channel</div>
+          <div class="info-value">{{ hubInfo?.channel ?? '-' }}</div>
+        </div>
+        <div class="info-item">
+          <div class="info-label">Zigbee2MQTT</div>
+          <div class="info-value">{{ hubInfo?.z2m_version ?? '-' }}</div>
+        </div>
+        <div class="info-item">
+          <div class="info-label">Coordinator</div>
+          <div class="info-value">{{ coordinatorLabel }}</div>
+        </div>
+        <div class="info-item">
+          <div class="info-label">Uptime</div>
+          <div class="info-value">{{ fmtUptime(hubInfo?.uptime_s) }}</div>
         </div>
       </div>
     </div>
@@ -57,28 +77,6 @@
       </div>
     </div>
 
-    <!-- 3. Hub Info -->
-    <div class="control-panel">
-      <h2 class="panel-title">Hub Info</h2>
-      <div class="info-grid">
-        <div class="info-item">
-          <div class="info-label">Port</div>
-          <div class="info-value">{{ store.state.currentPort ?? '-' }}</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">Uptime</div>
-          <div class="info-value">-</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">Firmware</div>
-          <div class="info-value">-</div>
-        </div>
-        <div class="info-item">
-          <div class="info-label">Zigbee Role</div>
-          <div class="info-value">Coordinator</div>
-        </div>
-      </div>
-    </div>
 
     <!-- 4. Custom Widgets -->
     <div class="control-panel">
@@ -171,7 +169,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useHubStore } from '../composables/useHubStore'
 import * as api from '../api'
 import type { CustomWidgetManifest } from '../api'
@@ -181,14 +179,50 @@ import EventLog from './EventLog.vue'
 const store = useHubStore()
 
 async function doPermitJoin() {
-  if (!store.state.isConnected) return
+  if (!hubInfo.value?.connected) return
   store.logEvent('Permit join sent (180s)')
   try {
     await api.permitJoin(180)
+    loadHubInfo()
   } catch (e: any) {
     store.logEvent('Permit join error: ' + e.message)
   }
 }
+
+/* ---- Hub info panel ---- */
+const hubInfo = ref<api.HubInfo | null>(null)
+let hubTimer: ReturnType<typeof setInterval> | null = null
+
+const coordinatorLabel = computed(() => {
+  const i = hubInfo.value
+  if (!i?.coordinator_revision) return '-'
+  return `esp-coordinator v${i.coordinator_revision} (${i.coordinator_type ?? 'zboss'})`
+})
+
+function fmtUptime(s: number | null | undefined): string {
+  if (s == null) return '-'
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${m}m` : `${m}m`
+}
+
+async function loadHubInfo() {
+  try {
+    hubInfo.value = await api.getHubInfo()
+  } catch {
+    /* keep last snapshot; panel stays readable */
+  }
+}
+
+onMounted(() => {
+  loadHubInfo()
+  hubTimer = setInterval(loadHubInfo, 30000)
+})
+
+onUnmounted(() => {
+  if (hubTimer) clearInterval(hubTimer)
+})
 
 /* ---- Transitions & liveness defaults ---- */
 const transitionInput = ref(0.5)

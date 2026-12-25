@@ -71,6 +71,14 @@ async def disconnect_port(
     return StatusResponse(success=True)
 
 
+@router.get("/api/hub")
+async def get_hub_info(
+    service: Annotated[HubService, Depends(get_hub_service)],
+) -> dict:
+    """Return the hub summary for the Settings panel."""
+    return service.get_hub_info()
+
+
 @router.get("/api/status", response_model=ConnectionStatusResponse)
 async def get_status(
     service: Annotated[HubService, Depends(get_hub_service)],

@@ -498,6 +498,27 @@ class HubService:
             raise HubConnectionError()
         return await self._client.set_availability_timeout(minutes)
 
+    def get_hub_info(self) -> dict[str, Any]:
+        """Summary for the Settings hub panel (Z2M info + health snapshot)."""
+        info = self._client.get_bridge_info() if hasattr(self._client, "get_bridge_info") else {}
+        health = self._client.get_bridge_health() if hasattr(self._client, "get_bridge_health") else {}
+        coordinator = info.get("coordinator") or {}
+        meta = coordinator.get("meta") or {}
+        network = info.get("network") if isinstance(info.get("network"), dict) else {}
+        channel = network.get("channel")
+        if channel is None:
+            channel = ((info.get("config") or {}).get("advanced") or {}).get("channel")
+        return {
+            "connected": self.is_connected(),
+            "broker": self.get_port(),
+            "z2m_version": info.get("version"),
+            "coordinator_revision": meta.get("revision"),
+            "coordinator_type": coordinator.get("type"),
+            "permit_join": bool(info.get("permit_join")),
+            "channel": channel,
+            "uptime_s": (health.get("process") or {}).get("uptime_sec"),
+        }
+
     # ------------------------------------------------------------------
     # Inbound hub messages
     # ------------------------------------------------------------------

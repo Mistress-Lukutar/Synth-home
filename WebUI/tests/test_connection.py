@@ -24,3 +24,11 @@ def test_status_when_disconnected(auth_client):
     data = response.json()
     assert data["connected"] is False
     assert data["port"] is None
+
+
+def test_hub_info_endpoint(auth_client):
+    response = auth_client.get("/api/hub")
+    assert response.status_code == 200
+    data = response.json()
+    for key in ("connected", "broker", "z2m_version", "permit_join", "uptime_s", "channel"):
+        assert key in data

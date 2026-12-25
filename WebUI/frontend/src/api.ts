@@ -93,6 +93,18 @@ export const sendColor = (ieee: string, hex: string, mode: 'hs' | 'xy', endpoint
   })
 export const renameDevice = (ieee: string, name: string) => api<any>(`/api/devices/${ieee}/rename`, { method: 'PATCH', body: JSON.stringify({ name }) })
 export const deleteDevice = (ieee: string) => api<any>(`/api/devices/${ieee}`, { method: 'DELETE' })
+export interface HubInfo {
+  connected: boolean
+  broker: string | null
+  z2m_version: string | null
+  coordinator_revision: string | null
+  coordinator_type: string | null
+  permit_join: boolean
+  channel: number | null
+  uptime_s: number | null
+}
+export const getHubInfo = () => api<HubInfo>('/api/hub')
+
 export interface WebUiSettings {
   transition_seconds: number
   availability_timeout_min: number

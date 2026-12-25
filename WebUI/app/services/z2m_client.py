@@ -107,6 +107,15 @@ def _hex(cluster_id: int, attr_id: int) -> tuple[str, str]:
     return f"0x{cluster_id:04X}", f"0x{attr_id:04X}"
 
 
+def _loads_dict(payload: str) -> dict[str, Any]:
+    """Parse a JSON object payload, returning {} on garbage."""
+    try:
+        data = json.loads(payload)
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _make_client(broker_url: str) -> aiomqtt.Client:
     """Build an aiomqtt client from an ``mqtt://host:port`` URL.
 
@@ -166,6 +175,10 @@ class Z2mClient:
         self._pending_requests: dict[str, asyncio.Future] = {}
         # Live broker session client, set while the supervisor loop runs.
         self._client: aiomqtt.Client | None = None
+        # Latest bridge/info (versions, permit_join, network) and bridge/health
+        # (uptime, traffic) payloads for the Settings hub panel.
+        self._bridge_info: dict[str, Any] = {}
+        self._bridge_health: dict[str, Any] = {}
 
     # ------------------------------------------------------------------
     # Connection lifecycle
@@ -224,6 +237,14 @@ class Z2mClient:
         """Return the Z2M friendly name for an ieee (None when unknown)."""
         return self._ieee_to_name.get(ieee)
 
+    def get_bridge_info(self) -> dict[str, Any]:
+        """Latest bridge/info payload ({} until received)."""
+        return self._bridge_info
+
+    def get_bridge_health(self) -> dict[str, Any]:
+        """Latest bridge/health payload ({} until received)."""
+        return self._bridge_health
+
     async def _supervise(self) -> None:
         """Reconnect loop: keep the broker subscription alive forever."""
         assert self._broker_url is not None
@@ -275,7 +296,13 @@ class Z2mClient:
         if remainder.startswith("bridge/response/"):
             self._handle_bridge_response(remainder[len("bridge/response/") :], payload)
             return
-        if remainder in ("bridge/state", "bridge/logging", "bridge/info", "bridge/health"):
+        if remainder == "bridge/info":
+            self._bridge_info = _loads_dict(payload)
+            return
+        if remainder == "bridge/health":
+            self._bridge_health = _loads_dict(payload)
+            return
+        if remainder in ("bridge/state", "bridge/logging"):
             logger.debug("z2m_bridge_topic", topic=remainder)
             return
         if remainder.endswith("/availability"):
