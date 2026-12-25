@@ -21,6 +21,30 @@
       </div>
     </div>
 
+    <!-- 2.5 Transitions -->
+    <div class="control-panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Transitions</h2>
+      </div>
+      <p class="panel-hint">
+        Default transition time (seconds) for color, color temperature and
+        brightness commands. Set 0 to disable smoothing.
+      </p>
+      <div v-if="settingsError" class="form-error">{{ settingsError }}</div>
+      <div v-if="settingsSaved" class="form-success">Saved</div>
+      <div class="import-row">
+        <input
+          v-model.number="transitionInput"
+          type="number"
+          step="0.1"
+          min="0"
+          max="10"
+          class="form-input"
+        />
+        <button class="btn btn-secondary btn-small" @click="saveTransition">Save</button>
+      </div>
+    </div>
+
     <!-- 3. Hub Info -->
     <div class="control-panel">
       <h2 class="panel-title">Hub Info</h2>
@@ -153,6 +177,35 @@ async function doPermitJoin() {
     store.logEvent('Permit join error: ' + e.message)
   }
 }
+
+/* ---- Transitions default ---- */
+const transitionInput = ref(0.5)
+const settingsError = ref('')
+const settingsSaved = ref(false)
+
+async function loadTransition() {
+  try {
+    const s = await api.getSettings()
+    transitionInput.value = s.transition_seconds
+  } catch (e: any) {
+    settingsError.value = 'Failed to load settings: ' + (e.detail || e.message)
+  }
+}
+
+async function saveTransition() {
+  settingsError.value = ''
+  settingsSaved.value = false
+  try {
+    const s = await api.saveSettings({ transition_seconds: Number(transitionInput.value) })
+    transitionInput.value = s.transition_seconds
+    settingsSaved.value = true
+    setTimeout(() => (settingsSaved.value = false), 2000)
+  } catch (e: any) {
+    settingsError.value = 'Failed to save settings: ' + (e.detail || e.message)
+  }
+}
+
+onMounted(loadTransition)
 
 /* ---- Custom widgets ---- */
 const widgets = ref<CustomWidgetManifest[]>([])

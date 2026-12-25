@@ -29,7 +29,9 @@ from app.routers import (
     network,
     node_registry,
     panels,
+    settings,
 )
+from app.services import z2m_client
 from app.scheduler_engine import get_scheduler, start_scheduler, stop_scheduler
 from app.services import sse_manager
 from app.services.auth_service import LoginThrottle
@@ -117,6 +119,11 @@ def create_app() -> FastAPI:
         async with async_session() as db:
             await app.state.group_manager.load_names(db)
         hub_service.set_group_name_resolver(app.state.group_manager.get_group_name)
+
+        # Apply the persisted transition default to the Z2M client.
+        from app.routers.settings import read_transition
+
+        z2m_client.set_transition_seconds(await read_transition())
 
         # Node registry (populated once at startup)
         from app.services.node_registry import create_node_registry
@@ -238,6 +245,7 @@ def create_app() -> FastAPI:
     app.include_router(panels, dependencies=[Depends(require_auth)])
     app.include_router(graphs, dependencies=[Depends(require_auth)])
     app.include_router(groups, dependencies=[Depends(require_auth)])
+    app.include_router(settings, dependencies=[Depends(require_auth)])
     app.include_router(node_registry, dependencies=[Depends(require_auth)])
     # custom_widgets carries per-route auth: the file route accepts a ?token=
     # query param because the SPA loads design modules via dynamic import().

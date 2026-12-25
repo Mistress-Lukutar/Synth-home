@@ -22,7 +22,24 @@ from urllib.parse import urlparse
 import aiomqtt
 import structlog
 
+from app.config import get_settings
+
 logger = structlog.get_logger(__name__)
+
+# Default transition time (seconds) for color/color_temp/level set payloads.
+# Initialized from settings; the Settings router overrides it at runtime.
+_transition_seconds: float = get_settings().transition_seconds
+
+
+def set_transition_seconds(value: float) -> None:
+    """Override the default transition time used by set payloads."""
+    global _transition_seconds
+    _transition_seconds = max(0.0, float(value))
+
+
+def get_transition_seconds() -> float:
+    """Current default transition time (seconds)."""
+    return _transition_seconds
 
 # MQTT topic root used by Zigbee2MQTT (base_topic in its configuration.yaml).
 BASE_TOPIC = "zigbee2mqtt"
@@ -438,6 +455,12 @@ class Z2mClient:
         if isinstance(color_temp, (int, float)) and color_temp != previous.get("color_temp"):
             add(0x0300, 0x0007, int(color_temp))
 
+        color_mode = state.get("color_mode")
+        if color_mode in ("hs", "xy", "color_temp") and color_mode != previous.get("color_mode"):
+            # ZCL ColorMode attribute 0x0008: 0=hs, 1=xy, 2=ct. The frontend
+            # tab selection (Color vs Temperature) follows this value.
+            add(0x0300, 0x0008, {"hs": 0, "xy": 1, "color_temp": 2}[color_mode])
+
         color = state.get("color")
         if isinstance(color, dict) and color != previous.get("color"):
             if "h" in color and "s" in color:
@@ -644,13 +667,25 @@ def _action_to_set_payload(action: str, params: dict[str, Any]) -> dict[str, Any
         if params.get("with_on_off"):
             payload["state"] = "ON"
         transition = params.get("transition")
+        if transition is None and _transition_seconds > 0:
+            transition = _transition_seconds
         if transition is not None:
             payload["transition"] = float(transition)
         return payload
     if action == "color":
         color = params.get("hex") or params.get("color")
-        return {"color": color} if color else None
+        if not color:
+            return None
+        payload = {"color": color}
+        if _transition_seconds > 0:
+            payload["transition"] = _transition_seconds
+        return payload
     if action == "color_ct":
         ct = params.get("ct")
-        return {"color_temp": int(ct)} if ct is not None else None
+        if ct is None:
+            return None
+        payload = {"color_temp": int(ct)}
+        if _transition_seconds > 0:
+            payload["transition"] = _transition_seconds
+        return payload
     return None

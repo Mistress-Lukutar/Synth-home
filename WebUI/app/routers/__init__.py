@@ -9,6 +9,7 @@ from app.routers.groups import router as groups
 from app.routers.network import router as network
 from app.routers.node_registry import router as node_registry
 from app.routers.panels import router as panels
+from app.routers.settings import router as settings
 
 __all__ = [
     "auth",
@@ -20,4 +21,5 @@ __all__ = [
     "network",
     "node_registry",
     "panels",
+    "settings",
 ]

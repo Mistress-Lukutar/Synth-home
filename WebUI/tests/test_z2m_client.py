@@ -16,6 +16,9 @@ from app.services.z2m_client import Z2mClient, _action_to_set_payload
 
 
 def test_action_mapping():
+    import app.services.z2m_client as mod
+
+    mod.set_transition_seconds(0.0)  # base mapping without transition
     assert _action_to_set_payload("on", {}) == {"state": "ON"}
     assert _action_to_set_payload("off", {}) == {"state": "OFF"}
     assert _action_to_set_payload("toggle", {}) == {"state": "TOGGLE"}
@@ -26,6 +29,40 @@ def test_action_mapping():
     assert _action_to_set_payload("color", {"hex": "#ff0000"}) == {"color": "#ff0000"}
     assert _action_to_set_payload("color_ct", {"ct": 370}) == {"color_temp": 370}
     assert _action_to_set_payload("reinterview", {}) is None
+    mod.set_transition_seconds(0.5)
+
+
+def test_transition_default_applied():
+    import app.services.z2m_client as mod
+
+    mod.set_transition_seconds(0.5)
+    assert _action_to_set_payload("color", {"hex": "#ff0000"}) == {
+        "color": "#ff0000",
+        "transition": 0.5,
+    }
+    assert _action_to_set_payload("color_ct", {"ct": 370}) == {
+        "color_temp": 370,
+        "transition": 0.5,
+    }
+    assert _action_to_set_payload("level", {"level": 128}) == {
+        "brightness": 128,
+        "transition": 0.5,
+    }
+    # An explicit per-command transition wins over the default.
+    assert _action_to_set_payload("level", {"level": 128, "transition": 2}) == {
+        "brightness": 128,
+        "transition": 2,
+    }
+    mod.set_transition_seconds(0.5)
+
+
+def test_synthesize_color_mode():
+    """Z2M color_mode drives the frontend Color/Temperature tab choice."""
+    client = Z2mClient()
+    changes = client._synthesize_changes({"color_mode": "color_temp", "color_temp": 370}, {})
+    pairs = {(c["cluster"], c["attribute"]): c["value"] for c in changes}
+    assert pairs[("0x0300", "0x0008")] == 2
+    assert pairs[("0x0300", "0x0007")] == 370
 
 
 def test_synthesize_changes_plug_payload():

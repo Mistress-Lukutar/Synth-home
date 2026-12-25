@@ -93,6 +93,9 @@ export const sendColor = (ieee: string, hex: string, mode: 'hs' | 'xy', endpoint
   })
 export const renameDevice = (ieee: string, name: string) => api<any>(`/api/devices/${ieee}/rename`, { method: 'PATCH', body: JSON.stringify({ name }) })
 export const deleteDevice = (ieee: string) => api<any>(`/api/devices/${ieee}`, { method: 'DELETE' })
+export const getSettings = () => api<{ transition_seconds: number }>('/api/settings')
+export const saveSettings = (s: { transition_seconds: number }) =>
+  api<{ transition_seconds: number }>('/api/settings', { method: 'PUT', body: JSON.stringify(s) })
 export const getDeviceHistory = (ieee: string, key: string, windowS = 3600) =>
   api<{ ieee: string; key: string; window_s: number; points: [number, number][] }>(
     `/api/devices/${ieee}/history?key=${encodeURIComponent(key)}&window_s=${windowS}`)
