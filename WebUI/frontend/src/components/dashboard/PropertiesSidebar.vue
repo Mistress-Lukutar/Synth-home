@@ -1,5 +1,16 @@
 <template>
-  <aside class="props-sidebar">
+  <aside class="props-sidebar" :class="{ collapsed }">
+    <!-- Narrow screens: the sidebar is a fixed bottom sheet; this toggles it. -->
+    <button
+      class="props-toggle"
+      type="button"
+      :aria-expanded="!collapsed"
+      @click="collapsed = !collapsed"
+    >
+      <span>Properties</span>
+      <span class="props-toggle-chevron" :class="{ collapsed }">▾</span>
+    </button>
+
     <!-- ================= Panel selection ================= -->
     <template v-if="panelSel">
       <div class="props-title">Panel</div>
@@ -255,6 +266,19 @@ watch(
   { immediate: true },
 )
 
+/* ---- narrow screens ----
+ * As the fixed bottom sheet the sidebar folds away while nothing is
+ * selected (it only says "select something") and unfolds on a selection. */
+const collapsed = ref(false)
+
+watch(
+  sel,
+  (s) => {
+    collapsed.value = s === null
+  },
+  { immediate: true },
+)
+
 /* ---- panel actions ---- */
 
 async function patchPanelSafe(data: Partial<Panel>): Promise<void> {
@@ -438,6 +462,51 @@ function setWidgetRotation(rot: Rotation): void {
   position: sticky;
   top: 8px;
   max-height: calc(100vh - 160px);
+}
+
+/* Narrow screens only: the collapse toggle of the fixed bottom sheet. */
+.props-toggle { display: none; }
+
+@media (max-width: 768px) {
+  /* Fixed bottom sheet: the canvas keeps the full width above it. */
+  .props-sidebar {
+    position: fixed;
+    top: auto; /* resets the sticky offset above */
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    max-height: 45vh;
+    z-index: 50;
+    background: #1e1e1e;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .props-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #ccc;
+    font: inherit;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    cursor: pointer;
+  }
+  .props-toggle-chevron {
+    color: #00ff88;
+    transition: transform 0.2s;
+  }
+  .props-toggle-chevron.collapsed {
+    transform: rotate(180deg);
+  }
+  .props-sidebar.collapsed > :not(.props-toggle) {
+    display: none;
+  }
 }
 
 .props-title {

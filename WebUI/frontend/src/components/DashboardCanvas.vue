@@ -2,16 +2,16 @@
   <div
     ref="rootEl"
     class="canvas"
-    :class="{ editing: dash.state.editMode }"
+    :class="{ editing: dash.state.editMode, compact: dash.compact }"
     :style="viewportStyle"
     @pointerdown="onCanvasPointerDown"
     @pointermove="onCanvasPointerMove"
     @pointerup="onCanvasPointerUp"
-    @wheel.prevent="onWheel"
+    @wheel="onWheel"
   >
     <div class="canvas-scene" :style="sceneStyle">
       <div
-        v-for="(p, i) in dash.sortedPanels"
+        v-for="p in dash.displayPanels"
         :key="p.id"
         class="panel-slot"
         :class="{
@@ -19,6 +19,7 @@
           related: isRelated(p.id),
           disabled: !p.is_enabled,
           interactive: dash.state.editMode,
+          compact: dash.compact,
         }"
         :style="slotStyle(p)"
         @pointerdown="onSlotPointerDown($event, p)"
@@ -30,6 +31,7 @@
           :panel="p"
           :edit-mode="dash.state.editMode"
           :selected-node-id="selectedNodeIdFor(p.id)"
+          :flow="dash.compact"
           @update="(id, data) => onUpdatePanel(id, data)"
           @select-widget="(nid) => onSelectWidget(p.id, nid)"
           @widget-layout="(nid, layout) => onWidgetLayout(p.id, nid, layout)"
@@ -105,6 +107,8 @@ function selectedNodeIdFor(panelId: number): string | null {
 /* ---- geometry / styling ---- */
 
 function slotStyle(p: Panel): Record<string, string> {
+  // Compact view: slots are laid out in normal flow, one full-width column.
+  if (dash.compact) return {}
   const b = dash.boxOf(p)
   return {
     left: b.x * GRID_PX + 'px',
@@ -189,6 +193,8 @@ const ZOOM_MIN = 0.2
 const ZOOM_MAX = 3
 
 const viewportStyle = computed(() => {
+  // The compact column has no camera and is as tall as its panels.
+  if (dash.compact) return { height: 'auto' }
   const { x, y, zoom: z } = dash.state.camera
   return {
     height: dash.canvasHeightPx + 'px',
@@ -198,13 +204,16 @@ const viewportStyle = computed(() => {
 })
 
 const sceneStyle = computed(() => {
+  if (dash.compact) return undefined
   const { x, y, zoom: z } = dash.state.camera
   return { transform: `translate(${x}px, ${y}px) scale(${z})` }
 })
 
 function onWheel(e: WheelEvent): void {
-  // Zoom is an edit-mode gesture; view mode stays static.
+  // Zoom is an edit-mode gesture; view mode stays static and leaves the
+  // wheel to the browser (page scroll, horizontal scene scrollbar).
   if (!dash.state.editMode) return
+  e.preventDefault()
   const rect = rootEl.value?.getBoundingClientRect()
   if (!rect) return
   const cx = e.clientX - rect.left
@@ -396,11 +405,41 @@ async function onHandlePointerUp(e: PointerEvent): Promise<void> {
   overflow: hidden;
 }
 
+/* View mode keeps the scene at 1:1: a scene wider than the canvas gets a
+ * horizontal scrollbar instead of being clipped. Edit mode pans through the
+ * camera and keeps clipping. */
+.canvas:not(.editing) {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 /* Camera-transformed scene layer; slots position against it. */
 .canvas-scene {
   position: absolute;
   inset: 0;
   transform-origin: 0 0;
+}
+
+/* Compact view: a plain column. Slots flow in reading order at full width
+ * and size their own height; there is no camera. */
+.canvas.compact .canvas-scene {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel-slot.compact {
+  position: relative;
+  width: 100%;
+}
+.panel-slot.compact > .slot-card {
+  height: auto;
+}
+
+/* Edit mode: the touch drag must reach the pan/move/resize gestures instead
+ * of being taken over by page scrolling. */
+.canvas.editing {
+  touch-action: none;
 }
 
 /* Edit-mode grid: minor lines every 10px, major every 100px. */
@@ -444,5 +483,13 @@ async function onHandlePointerUp(e: PointerEvent): Promise<void> {
   background: #00ff88;
   border-radius: 2px;
   z-index: 20;
+}
+
+/* Touch screens need a bigger grab area than the pointer-sized handles. */
+@media (max-width: 768px) {
+  .resize-handle {
+    width: 18px;
+    height: 18px;
+  }
 }
 </style>

@@ -183,6 +183,17 @@ persist to the graph node `data.layout`. The Edit/View toggle switches
 between interacting with panels and moving/resizing them; in edit mode a
 properties sidebar edits the selected panel or widget.
 
+View mode adapts to narrow viewports without touching the stored layouts.
+At or below 768 px (the app-wide mobile breakpoint, `COMPACT_MAX_WIDTH_PX`
+in `useDashboard.ts`) the canvas becomes one full-width column: panels stack
+in reading order and `PanelCard` re-flows its widgets (`flow` prop, row
+inference in `components/dashboard/flow.ts`) — authored rows wrap, widgets
+keep their size, rotation is ignored. Wider viewports keep the scene at 1:1
+and scroll sideways when it overflows. Edit mode always shows the authored
+canvas; on narrow screens the properties sidebar becomes a fixed,
+collapsible bottom sheet and the canvas gets `touch-action: none` so drags
+are not taken over by page scrolling.
+
 ## Custom Widgets
 
 User-defined dashboard widgets that are also graph nodes. A widget package is a

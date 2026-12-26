@@ -15,6 +15,14 @@ import type { Panel } from './useHubStore'
 /** Pixel size of one dashboard grid cell. */
 export const GRID_PX = 10
 
+/**
+ * At or below this viewport width the view mode drops the free-form canvas
+ * for a single full-width column: the same breakpoint as the app-wide mobile
+ * CSS rules. The viewport is the criterion (not the canvas width) so both
+ * flip together — the page padding changes at this breakpoint too.
+ */
+export const COMPACT_MAX_WIDTH_PX = 768
+
 /** Axis-aligned rectangle in grid units (integers). */
 export interface Box {
   x: number
@@ -56,7 +64,13 @@ interface DashboardState {
   graphTick: number
   /** Scene camera: pan offset in px + zoom factor (DashboardCanvas). */
   camera: { x: number; y: number; zoom: number }
+  /** True while the viewport is no wider than the compact breakpoint. */
+  narrowViewport: boolean
 }
+
+/* Pure browser app, so window access at module level is fine (same as the
+ * hash route in useRoute). */
+const compactQuery = window.matchMedia(`(max-width: ${COMPACT_MAX_WIDTH_PX}px)`)
 
 const hub = useHubStore()
 
@@ -68,6 +82,11 @@ const state = reactive<DashboardState>({
   layoutOverrides: {},
   graphTick: 0,
   camera: { x: 0, y: 0, zoom: 1 },
+  narrowViewport: compactQuery.matches,
+})
+
+compactQuery.addEventListener('change', (e) => {
+  state.narrowViewport = e.matches
 })
 
 /* ---- geometry helpers ---- */
@@ -145,6 +164,27 @@ const canvasHeightPx = computed(() => {
   const bottom = currentBoxes().reduce((m, b) => Math.max(m, b.y + b.h), 0)
   return Math.max(480, bottom * GRID_PX + 40)
 })
+
+/* ---- compact view ----
+ * A narrow viewport cannot show authored pixel boxes at 1:1, so view mode
+ * stacks the panels in one full-width column and PanelCard re-flows the
+ * widgets inside each one. Edit mode always shows the authored canvas. */
+
+/** True in view mode while the viewport is no wider than the breakpoint. */
+const compact = computed(() => !state.editMode && state.narrowViewport)
+
+/** Panels in reading order: top-to-bottom, then left-to-right. */
+const stackedPanels = computed<Panel[]>(() =>
+  sortedPanels.value
+    .map((p) => ({ p, b: boxOf(p) }))
+    .sort((a, b) => a.b.y - b.b.y || a.b.x - b.b.x || a.p.id - b.p.id)
+    .map((e) => e.p),
+)
+
+/** Panels in the order the canvas renders them. */
+const displayPanels = computed<Panel[]>(() =>
+  compact.value ? stackedPanels.value : sortedPanels.value,
+)
 
 /* ---- graph node patches ---- */
 
@@ -356,6 +396,8 @@ export function useDashboard() {
     state: readonly(state),
     sortedPanels,
     canvasHeightPx,
+    compact,
+    displayPanels,
     boxOf,
     createPanel,
     deletePanel,

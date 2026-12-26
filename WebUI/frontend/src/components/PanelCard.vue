@@ -1,5 +1,5 @@
 <template>
-  <div class="panel-card" :class="{ disabled: !panel.is_enabled, editing: editMode }">
+  <div class="panel-card" :class="{ disabled: !panel.is_enabled, editing: editMode, flow: flow }">
     <div class="panel-card-header">
       <template v-if="editMode">
         <!-- Edit mode: the properties sidebar owns everything; name is read-only. -->
@@ -32,7 +32,7 @@
       </div>
       <template v-else>
         <div
-          v-for="node in uiNodes"
+          v-for="node in displayNodes"
           :key="node.id"
           class="widget"
           :class="{ selected: editMode && selectedNodeId === node.id }"
@@ -41,7 +41,14 @@
           @pointermove="onWidgetPointerMove"
           @pointerup="onWidgetPointerUp"
         >
-          <div class="widget-inner" :class="[innerClasses(node), { frozen: !panel.is_enabled }]">
+          <!-- Flow mode: ahead of a row's first widget this zero-height
+               full-width item forces the line wrap. -->
+          <div v-if="flowRowStarts.has(node.id)" class="flow-break" />
+          <div
+            class="widget-inner"
+            :class="[innerClasses(node), { frozen: !panel.is_enabled }]"
+            :style="innerStyle(node)"
+          >
             <template v-if="node.type === 'panel_switch_input'">
               <span class="control-label">{{ node.data.label || 'Switch' }}</span>
               <label class="switch">
@@ -141,6 +148,7 @@ import type { WidgetLayout } from '../composables/useDashboard'
 import type { Panel } from '../composables/useHubStore'
 import { useHubStore } from '../composables/useHubStore'
 import { useCustomWidgets } from '../composables/useCustomWidgets'
+import { orderForFlow } from './dashboard/flow'
 import * as api from '../api'
 
 interface GraphNode {
@@ -171,6 +179,8 @@ const props = defineProps<{
   panel: Panel
   editMode: boolean
   selectedNodeId: string | null
+  /** Compact view: widgets wrap in lines instead of using absolute boxes. */
+  flow: boolean
 }>()
 
 const emit = defineEmits<{
@@ -211,6 +221,20 @@ const uiNodes = computed(() => [
   ...graphNodes.value.filter((n) => OUTPUT_TYPES.includes(n.type)),
   ...graphNodes.value.filter((n) => cw.isCustom(n.type)),
 ])
+
+/* ---- flow mode (compact view) ----
+ * buildLayouts gives every UI node a box, so the cast never hides a gap. */
+const flowOrder = computed(() =>
+  orderForFlow(uiNodes.value, (n) => layouts.value[n.id] as WidgetLayout),
+)
+
+/** Widgets in render order: flow mode lists them in reading order. */
+const displayNodes = computed(() =>
+  props.flow ? flowOrder.value.nodes : uiNodes.value,
+)
+
+/** Row-opening widgets; a line break is rendered ahead of each one. */
+const flowRowStarts = computed(() => flowOrder.value.rowStarts)
 
 function isValidLayout(v: unknown): v is WidgetLayout {
   if (typeof v !== 'object' || v === null) return false
@@ -423,12 +447,28 @@ function getButtonStyle(node: GraphNode) {
 function widgetStyle(node: GraphNode): Record<string, string> {
   const l = layouts.value[node.id]
   if (!l) return { display: 'none' }
+  // Flow mode: the wrapper keeps no box; the inner carries the box instead.
+  if (props.flow) return {}
   return {
     left: l.x * GRID_PX + 'px',
     top: l.y * GRID_PX + 'px',
     width: l.w * GRID_PX + 'px',
     height: l.h * GRID_PX + 'px',
     transform: 'rotate(' + l.rot + 'deg)',
+  }
+}
+
+/**
+ * Flow-mode box, set on the inner element (the flex item): its natural size
+ * is the flex basis. Rotation is a canvas-only arrangement tool, so the
+ * column shows every widget upright.
+ */
+function innerStyle(node: GraphNode): Record<string, string> {
+  const l = layouts.value[node.id]
+  if (!props.flow || !l) return {}
+  return {
+    flexBasis: l.w * GRID_PX + 'px',
+    height: l.h * GRID_PX + 'px',
   }
 }
 
@@ -774,6 +814,39 @@ function onWidgetHandleUp(e: PointerEvent): void {
   width: 100%;
   height: 100%;
 }
+
+/* Flow mode (compact view): the body wraps its widgets like text. The
+ * wrapper keeps no box, so the inner is the flex item and a row break can
+ * sit ahead of it as a sibling. A lone widget grows to the full line, a
+ * widget wider than the line shrinks to it. */
+.panel-card.flow .panel-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px 8px;
+}
+.panel-card.flow .widget {
+  display: contents;
+}
+.panel-card.flow .widget-inner {
+  flex: 1 1 auto; /* the basis comes from the inline style */
+  min-width: 0;
+  max-width: 100%;
+  justify-content: space-between;
+}
+/* Zero-height full-width item: forces the next widget onto a new line. */
+.flow-break {
+  flex: 0 0 100%;
+  height: 0;
+}
+.panel-card.flow .panel-loading,
+.panel-card.flow .panel-placeholder {
+  flex-basis: 100%;
+}
+.panel-card.flow .panel-placeholder {
+  position: static;
+  padding: 20px 0;
+}
 .custom-widget-fallback {
   width: 100%;
   height: 100%;
@@ -805,6 +878,14 @@ function onWidgetHandleUp(e: PointerEvent): void {
 .widget-handle.h-ne { left: 100%; top: 0; cursor: nesw-resize; }
 .widget-handle.h-sw { left: 0; top: 100%; cursor: nesw-resize; }
 .widget-handle.h-se { left: 100%; top: 100%; cursor: nwse-resize; }
+
+/* Touch screens need a bigger grab area than the pointer-sized handles. */
+@media (max-width: 768px) {
+  .widget-handle {
+    width: 16px;
+    height: 16px;
+  }
+}
 
 .control-label {
   font-size: 0.8rem;

@@ -15,7 +15,8 @@
       </div>
     </div>
     <div v-if="dash.state.editMode" class="edit-hint">
-      Drag panels to move · corner/edge handles to resize · drag background to pan · wheel to zoom · click a widget to edit its properties
+      <span class="hint-wide">Drag panels to move · corner/edge handles to resize · drag background to pan · wheel to zoom · click a widget to edit its properties</span>
+      <span class="hint-narrow">Drag to move · handles to resize · drag the background to pan · tap a widget for its properties</span>
     </div>
 
     <!-- Canvas + properties sidebar (fixed while editing so selecting never
@@ -104,6 +105,7 @@ async function onGraphSaved(): Promise<void> {
   color: #888;
   font-style: italic;
 }
+.hint-narrow { display: none; }
 
 .dash-body {
   display: flex;
@@ -113,6 +115,15 @@ async function onGraphSaved(): Promise<void> {
 .canvas-wrap {
   flex: 1;
   min-width: 0;
+}
+
+@media (max-width: 768px) {
+  /* The properties sidebar leaves the flow as a fixed bottom sheet. */
+  .dash-body { flex-direction: column; }
+  .hint-wide { display: none; }
+  .hint-narrow { display: inline; }
+  /* Keep the bottom of the scene reachable above the open sheet. */
+  .dash-body:has(.props-sidebar:not(.collapsed)) { padding-bottom: 46vh; }
 }
 
 .btn {
