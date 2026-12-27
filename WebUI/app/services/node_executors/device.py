@@ -480,3 +480,51 @@ class ReadColorExecutor(NodeExecutor):
 
         state = _resolve_device_state(ctx, node, inputs)
         return {"device": device, "color": state.get("color", "#ffffff")}
+
+
+@register_executor
+class LightRampExecutor(NodeExecutor):
+    node_type = "light_ramp"
+
+    async def execute(self, ctx, node, inputs):
+        triggered = bool(inputs.get("trigger", False))
+        device = inputs.get("device")
+        if not triggered:
+            return {"device": device, "ack": False}
+        if not device:
+            return {"device": device, "ack": False}
+
+        data = node.data or {}
+        level = int(field_value(inputs, node, "level", data.get("level", 100)))
+        from_level = int(field_value(inputs, node, "from_level", data.get("from_level", 0)))
+        transition = float(field_value(inputs, node, "transition", data.get("transition", 1800)))
+
+        ieee, group_id = _resolve_target(device)
+        if not ieee and group_id is None:
+            return {"device": device, "ack": False}
+        target = ieee if ieee else f"group:{group_id}"
+        if ctx.hub_service is None or not ctx.hub_service.is_connected():
+            logger.warning("light_ramp_no_hub", ieee=target)
+            return {"device": device, "ack": False}
+
+        send = (
+            ctx.hub_service.send_group_command
+            if group_id is not None
+            else ctx.hub_service.send_command
+        )
+        addr = group_id if group_id is not None else ieee
+        try:
+            # Snap to the start level instantly, then ramp up over `transition`.
+            await send(addr, DeviceCommand.LEVEL, {"level": from_level, "transition": 0})
+            await send(addr, DeviceCommand.LEVEL, {"level": level, "transition": transition})
+            logger.info(
+                "light_ramp_executed",
+                ieee=target,
+                start=from_level,
+                level=level,
+                transition=transition,
+            )
+            return {"device": device, "ack": True}
+        except Exception as exc:  # noqa: BLE001 - graph must survive a failed ramp
+            logger.warning("light_ramp_failed", ieee=target, error=str(exc))
+            return {"device": device, "ack": False, "error": str(exc)}

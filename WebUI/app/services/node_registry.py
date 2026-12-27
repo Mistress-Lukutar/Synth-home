@@ -248,6 +248,27 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
         ),
         NodeTypeMeta(
+            type="light_ramp",
+            category="device",
+            label="Light Ramp",
+            description="Ramp brightness from one level to another over a transition time.",
+            inputs=[
+                NodePortMeta(name="trigger", label="Trigger", type="trigger"),
+                NodePortMeta(name="device", label="Device", type="device"),
+            ],
+            outputs=[
+                NodePortMeta(name="device", label="Device", type="device"),
+                NodePortMeta(name="ack", label="Ack", type="bool", optional=True),
+            ],
+            config_fields=[
+                NodeConfigField(name="level", label="Level", type="number", default=100),
+                NodeConfigField(name="from_level", label="From", type="number", default=0),
+                NodeConfigField(
+                    name="transition", label="Transition (s)", type="number", default=1800
+                ),
+            ],
+        ),
+        NodeTypeMeta(
             type="color_temperature_picker",
             category="primitive",
             label="Color Temperature",
