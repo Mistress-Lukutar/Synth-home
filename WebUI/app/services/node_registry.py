@@ -174,13 +174,14 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             inputs=[
                 NodePortMeta(name="trigger", label="Trigger", type="trigger"),
                 NodePortMeta(name="device", label="Device", type="device"),
-                NodePortMeta(name="state", label="State", type="bool"),
             ],
             outputs=[
                 NodePortMeta(name="device", label="Device", type="device"),
                 NodePortMeta(name="ack", label="Ack", type="bool", optional=True),
             ],
-            config_fields=[],
+            config_fields=[
+                NodeConfigField(name="state", label="State", type="checkbox", default=False),
+            ],
         ),
         NodeTypeMeta(
             type="device_set_color",
@@ -190,7 +191,6 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             inputs=[
                 NodePortMeta(name="trigger", label="Trigger", type="trigger"),
                 NodePortMeta(name="device", label="Device", type="device"),
-                NodePortMeta(name="color", label="Color", type="color"),
             ],
             outputs=[
                 NodePortMeta(name="device", label="Device", type="device"),
@@ -219,7 +219,6 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             inputs=[
                 NodePortMeta(name="trigger", label="Trigger", type="trigger"),
                 NodePortMeta(name="device", label="Device", type="device"),
-                NodePortMeta(name="level", label="Level", type="int"),
             ],
             outputs=[
                 NodePortMeta(name="device", label="Device", type="device"),
@@ -238,7 +237,6 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             inputs=[
                 NodePortMeta(name="trigger", label="Trigger", type="trigger"),
                 NodePortMeta(name="device", label="Device", type="device"),
-                NodePortMeta(name="ct", label="CT (mireds)", type="int"),
             ],
             outputs=[
                 NodePortMeta(name="device", label="Device", type="device"),
@@ -624,13 +622,16 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             description="Branch execution based on a boolean condition.",
             inputs=[
                 NodePortMeta(name="trigger", label="Trigger", type="trigger"),
-                NodePortMeta(name="condition", label="Condition", type="bool"),
             ],
             outputs=[
                 NodePortMeta(name="true", label="True", type="trigger"),
                 NodePortMeta(name="false", label="False", type="trigger"),
             ],
-            config_fields=[],
+            config_fields=[
+                NodeConfigField(
+                    name="condition", label="Condition", type="checkbox", default=False
+                ),
+            ],
         ),
         NodeTypeMeta(
             type="flow_delay",

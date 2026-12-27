@@ -4,7 +4,12 @@ import structlog
 
 from app.services import telemetry_history
 from app.services.commands import DeviceCommand
-from app.services.node_executors.base import ExecutionContext, NodeExecutor, register_executor
+from app.services.node_executors.base import (
+    ExecutionContext,
+    NodeExecutor,
+    field_value,
+    register_executor,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -96,10 +101,10 @@ class DeviceSetOnOffExecutor(NodeExecutor):
     async def execute(self, ctx, node, inputs):
         triggered = bool(inputs.get("trigger", False))
         device = inputs.get("device")
-        state = inputs.get("state")
+        state = field_value(inputs, node, "state", False)
         if not triggered:
             return {"device": device, "ack": False}
-        if not device or state is None:
+        if not device:
             return {"device": device, "ack": False}
         ieee, group_id = _resolve_target(device)
         if not ieee and group_id is None:
@@ -128,14 +133,11 @@ class DeviceSetColorExecutor(NodeExecutor):
     async def execute(self, ctx, node, inputs):
         triggered = bool(inputs.get("trigger", False))
         device = inputs.get("device")
-        color = inputs.get("color")
+        color = field_value(inputs, node, "color", "#ffffff")
         if not triggered:
             return {"device": device, "ack": False}
         if not device:
             return {"device": device, "ack": False}
-        # Fallback to config color if wire not connected
-        if not color and node.data:
-            color = node.data.get("color", "#ffffff")
         if not color:
             return {"device": device, "ack": False}
         ieee, group_id = _resolve_target(device)
@@ -177,13 +179,11 @@ class DeviceSetLevelExecutor(NodeExecutor):
     async def execute(self, ctx, node, inputs):
         triggered = bool(inputs.get("trigger", False))
         device = inputs.get("device")
-        level = inputs.get("level")
+        level = field_value(inputs, node, "level", 128)
         if not triggered:
             return {"device": device, "ack": False}
         if not device:
             return {"device": device, "ack": False}
-        if level is None and node.data:
-            level = node.data.get("level", 128)
         if level is None:
             return {"device": device, "ack": False}
         ieee, group_id = _resolve_target(device)
@@ -225,13 +225,11 @@ class DeviceSetColorTemperatureExecutor(NodeExecutor):
     async def execute(self, ctx, node, inputs):
         triggered = bool(inputs.get("trigger", False))
         device = inputs.get("device")
-        ct = inputs.get("ct")
+        ct = field_value(inputs, node, "ct", 300)
         if not triggered:
             return {"device": device, "ack": False}
         if not device:
             return {"device": device, "ack": False}
-        if ct is None and node.data:
-            ct = node.data.get("ct", 300)
         if ct is None:
             return {"device": device, "ack": False}
         ieee, group_id = _resolve_target(device)

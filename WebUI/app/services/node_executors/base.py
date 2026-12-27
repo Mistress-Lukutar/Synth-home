@@ -81,3 +81,26 @@ def register_executor(executor_cls: type[NodeExecutor]) -> type[NodeExecutor]:
     NODE_EXECUTORS[instance.node_type] = instance
     logger.debug("executor_registered", node_type=instance.node_type)
     return executor_cls
+
+
+def field_value(
+    inputs: dict[str, Any],
+    node: Any,
+    name: str,
+    default: Any = None,
+) -> Any:
+    """Resolve a config-field value for an executor.
+
+    Priority: a value-socket graph connection (``inputs["field:<name>"]``),
+    then a legacy bare-port connection (``inputs["<name>"]``) so pre-socket
+    graphs keep working, then ``node.data[name]``, then *default*.
+    """
+    for key in (f"field:{name}", name):
+        value = inputs.get(key)
+        if value is not None:
+            return value
+    data = getattr(node, "data", None) or {}
+    value = data.get(name)
+    if value is not None:
+        return value
+    return default

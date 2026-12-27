@@ -4,7 +4,12 @@ import asyncio
 
 import structlog
 
-from app.services.node_executors.base import ExecutionContext, NodeExecutor, register_executor
+from app.services.node_executors.base import (
+    ExecutionContext,
+    NodeExecutor,
+    field_value,
+    register_executor,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -15,7 +20,7 @@ class FlowIfExecutor(NodeExecutor):
 
     async def execute(self, ctx: ExecutionContext, node, inputs):
         triggered = bool(inputs.get("trigger", False))
-        condition = bool(inputs.get("condition", False))
+        condition = bool(field_value(inputs, node, "condition", False))
         if triggered:
             return {"true": condition, "false": not condition}
         return {"true": False, "false": False}
