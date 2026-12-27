@@ -208,7 +208,8 @@ const fieldOverlays = computed<FieldOverlay[]>(() => {
       const fy = configStartY + i * CONFIG_FIELD_HEIGHT
       const screen = worldToScreen(node.pos.x + CONFIG_FIELD_PADDING, fy)
       const width = (NODE_WIDTH - CONFIG_FIELD_PADDING * 2) * camera.value.zoom
-      const height = CONFIG_FIELD_HEIGHT * camera.value.zoom
+      // Slightly shorter than the row pitch so consecutive fields keep a gap.
+      const height = (CONFIG_FIELD_HEIGHT - 4) * camera.value.zoom
       let value = node.data?.[field.name]
       if (value === undefined || value === null) value = field.default
       out.push({
@@ -635,98 +636,6 @@ function drawNodes(ctx: CanvasRenderingContext2D) {
       ctx.fillText(port.label, p.x - 10, p.y)
     }
 
-    // Config fields (inline properties)
-    if (meta.config_fields?.length) {
-      const inputCount = meta.inputs?.length || 0
-      const outputCount = meta.outputs?.length || 0
-      const bodyHeight = Math.max(inputCount, outputCount) * PORT_HEIGHT + NODE_PADDING * 2
-      const configStartY = node.pos.y + HEADER_HEIGHT + bodyHeight + NODE_PADDING / 2
-
-      for (let i = 0; i < meta.config_fields.length; i++) {
-        const field = meta.config_fields[i]
-        const fy = configStartY + i * CONFIG_FIELD_HEIGHT
-        const fx = node.pos.x + CONFIG_FIELD_PADDING
-        const fw = NODE_WIDTH - CONFIG_FIELD_PADDING * 2
-
-        // Background
-        ctx.fillStyle = 'rgba(255,255,255,0.03)'
-        ctx.fillRect(fx, fy, fw, CONFIG_FIELD_HEIGHT)
-
-        // Label
-        ctx.fillStyle = '#aaa'
-        ctx.font = '10px sans-serif'
-        ctx.textAlign = 'left'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(field.label, fx + 4, fy + CONFIG_FIELD_HEIGHT / 2)
-
-        // Value
-        let value = node.data?.[field.name]
-        if (value === undefined || value === null) value = field.default
-
-        if (field.type === 'checkbox') {
-          const cbSize = 10
-          const cbX = node.pos.x + NODE_WIDTH - CONFIG_FIELD_PADDING - cbSize - 4
-          const cbY = fy + (CONFIG_FIELD_HEIGHT - cbSize) / 2
-          ctx.strokeStyle = '#888'
-          ctx.lineWidth = 1
-          ctx.strokeRect(cbX, cbY, cbSize, cbSize)
-          if (value) {
-            ctx.fillStyle = '#00ff88'
-            ctx.fillRect(cbX + 2, cbY + 2, cbSize - 4, cbSize - 4)
-          }
-        } else if (field.type === 'range') {
-          const trackH = CONFIG_FIELD_HEIGHT - 6
-          const trackY = fy + 3
-          const min = field.min ?? 0
-          const max = field.max ?? 100
-          const numValue = Number(value ?? min)
-          const pct = Math.max(0, Math.min(1, (numValue - min) / (max - min)))
-
-          // Gradient background
-          const gradient = ctx.createLinearGradient(fx, trackY, fx + fw, trackY)
-          if (field.name === 'kelvin') {
-            gradient.addColorStop(0, '#ff9500')
-            gradient.addColorStop(1, '#a5c8ff')
-          } else {
-            gradient.addColorStop(0, '#444')
-            gradient.addColorStop(1, '#00ff88')
-          }
-          ctx.fillStyle = gradient
-          ctx.fillRect(fx, trackY, fw, trackH)
-
-          // Darken unfilled part
-          ctx.fillStyle = 'rgba(0,0,0,0.35)'
-          ctx.fillRect(fx + fw * pct, trackY, fw * (1 - pct), trackH)
-
-          // Border
-          ctx.strokeStyle = '#666'
-          ctx.lineWidth = 1
-          ctx.strokeRect(fx, trackY, fw, trackH)
-
-          // Text
-          ctx.fillStyle = '#fff'
-          ctx.font = 'bold 10px sans-serif'
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'middle'
-          ctx.fillText(String(numValue), fx + fw / 2, trackY + trackH / 2)
-        } else {
-          ctx.fillStyle = '#ddd'
-          ctx.font = '10px sans-serif'
-          ctx.textAlign = 'right'
-          let text = String(value ?? '')
-          if (field.type === 'device_select' && props.devices) {
-            const dev = props.devices.find((d) => d.ieee === text)
-            if (dev?.name) text = dev.name
-          }
-          // Truncate if too long
-          const maxTextWidth = fw - 60
-          if (ctx.measureText(text).width > maxTextWidth) {
-            text = text.substring(0, 12) + '…'
-          }
-          ctx.fillText(text, node.pos.x + NODE_WIDTH - CONFIG_FIELD_PADDING - 4, fy + CONFIG_FIELD_HEIGHT / 2)
-        }
-      }
-    }
   }
 }
 
@@ -1167,18 +1076,31 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
 }
 
 .overlay-input,
+.overlay-select,
+.overlay-checkbox,
+.overlay-color,
+.overlay-range {
+  color-scheme: dark;
+}
+
+.overlay-input,
 .overlay-select {
   flex: 1 1 0;
   min-width: 0;
   height: 100%;
   background: #2a2a2a;
-  border: 1px solid #00ff88;
+  border: 1px solid #3d3d3d;
   border-radius: 4px;
   color: #fff;
   padding: 0 4px;
   outline: none;
   box-sizing: border-box;
   line-height: 1;
+}
+
+.overlay-input:focus,
+.overlay-select:focus {
+  border-color: #5a5a5a;
 }
 
 .overlay-checkbox {
