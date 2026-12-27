@@ -108,7 +108,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
-import { categoryColor, portColor } from '../graphTheme'
+import { categoryColor, portColor, effectivePortType } from '../graphTheme'
 
 interface NodeTypeMeta {
   type: string
@@ -300,6 +300,29 @@ function getNodeHeight(node: CanvasNode): number {
 
 const getCategoryColor = categoryColor
 const getPortColor = portColor
+
+/** Effective data type of a port (math ports follow the node's type config). */
+function effPortType(node: CanvasNode, port: { name: string; type: string }): string {
+  return effectivePortType(node.type, node.data, port.name, port.type)
+}
+
+// Transient red flash on a port when a type-incompatible wire is dropped.
+const blockedFlash = ref<{ nodeId: string; portName: string } | null>(null)
+let blockedTimer: ReturnType<typeof setTimeout> | undefined
+
+function isBlockedPort(nodeId: string, portName: string): boolean {
+  return blockedFlash.value?.nodeId === nodeId && blockedFlash.value?.portName === portName
+}
+
+function flashBlockedPort(nodeId: string, portName: string) {
+  blockedFlash.value = { nodeId, portName }
+  render()
+  clearTimeout(blockedTimer)
+  blockedTimer = setTimeout(() => {
+    blockedFlash.value = null
+    render()
+  }, 700)
+}
 
 // Coordinate transforms
 function screenToWorld(sx: number, sy: number): { x: number; y: number } {
@@ -527,8 +550,7 @@ function drawConnections(ctx: CanvasRenderingContext2D) {
     const fromPos = getOutputPortPos(fromNode, outIdx)
     const toPos = getInputPortPos(toNode, inIdx)
 
-    const portType = fromMeta.outputs[outIdx].type
-    const color = getPortColor(portType)
+    const color = getPortColor(effPortType(fromNode, fromMeta.outputs[outIdx]))
     drawBezier(ctx, fromPos.x, fromPos.y, toPos.x, toPos.y, color)
   }
 }
@@ -589,7 +611,9 @@ function drawNodes(ctx: CanvasRenderingContext2D) {
     for (let i = 0; i < meta.inputs.length; i++) {
       const p = getInputPortPos(node, i)
       const port = meta.inputs[i]
-      const color = getPortColor(port.type)
+      const color = isBlockedPort(node.id, port.name)
+        ? '#ff3333'
+        : getPortColor(effPortType(node, port))
       drawPort(ctx, p.x, p.y, color)
       ctx.fillStyle = '#aaa'
       ctx.font = '11px sans-serif'
@@ -601,7 +625,9 @@ function drawNodes(ctx: CanvasRenderingContext2D) {
     for (let i = 0; i < meta.outputs.length; i++) {
       const p = getOutputPortPos(node, i)
       const port = meta.outputs[i]
-      const color = getPortColor(port.type)
+      const color = isBlockedPort(node.id, port.name)
+        ? '#ff3333'
+        : getPortColor(effPortType(node, port))
       drawPort(ctx, p.x, p.y, color)
       ctx.fillStyle = '#aaa'
       ctx.font = '11px sans-serif'
@@ -892,8 +918,21 @@ function onMouseUp(e: MouseEvent) {
     const toNodeId = state.connectToPort.nodeId
     const toInput = state.connectToPort.input
 
-    // Prevent self-connection
+    // Prevent self-connection and type-incompatible wires.
     if (fromNodeId !== toNodeId) {
+      const srcNode = props.nodes.find((n) => n.id === fromNodeId)
+      const dstNode = props.nodes.find((n) => n.id === toNodeId)
+      const srcPort = srcNode && getNodeMeta(srcNode.type)?.outputs.find((p) => p.name === fromOutput)
+      const dstPort = dstNode && getNodeMeta(dstNode.type)?.inputs.find((p) => p.name === toInput)
+      if (srcNode && dstNode && srcPort && dstPort) {
+        const srcT = effectivePortType(srcNode.type, srcNode.data, srcPort.name, srcPort.type)
+        const dstT = effectivePortType(dstNode.type, dstNode.data, dstPort.name, dstPort.type)
+        if (srcT !== dstT) {
+          // Flash the target port red and skip creation (gesture ends below).
+          flashBlockedPort(toNodeId, toInput)
+          state.connectToPort = null
+        }
+      }
       // Check if input already connected
       const existing = props.connections.find(
         (c) => c.to.node === toNodeId && c.to.input === toInput,
