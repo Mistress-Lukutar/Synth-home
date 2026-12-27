@@ -18,7 +18,17 @@
         class="field-row"
         :style="fo.style"
         @mousedown.stop
+        @wheel.prevent="onWheel"
       >
+        <span
+          class="field-socket"
+          :class="{ armed: mouseState.mode === 'dragConnection', lit: fo.connected }"
+          :style="{
+            borderColor: portColor(fo.socketType),
+            background: fo.connected ? portColor(fo.socketType) : 'transparent',
+          }"
+          @mousedown.stop="onSocketMouseDown(fo)"
+        />
         <span class="field-label">{{ fo.label }}</span>
         <template v-if="!fo.connected">
           <input
@@ -49,6 +59,15 @@
             type="color"
             class="overlay-color"
             @change="commitField(fo, $event)"
+          />
+          <input
+            v-if="fo.type === 'color'"
+            :value="fo.value"
+            type="text"
+            class="overlay-input overlay-hex"
+            placeholder="#rrggbb"
+            @change="commitField(fo, $event)"
+            @keydown.enter="commitField(fo, $event)"
           />
           <input
             v-else-if="fo.type === 'time'"
@@ -103,15 +122,6 @@
           </select>
           <span v-else class="field-unknown">{{ fo.type }}</span>
         </template>
-        <span
-          class="field-socket"
-          :class="{ armed: mouseState.mode === 'dragConnection', lit: fo.connected }"
-          :style="{
-            borderColor: portColor(fo.socketType),
-            background: fo.connected ? portColor(fo.socketType) : 'transparent',
-          }"
-          @mousedown.stop="onSocketMouseDown(fo)"
-        />
       </div>
     </div>
   </div>
@@ -217,6 +227,25 @@ const clipboard = ref<{
   connections: CanvasConnection[]
 } | null>(null)
 
+/** World position of a config field's value socket (left edge of its row). */
+function fieldSocketWorldPos(
+  node: CanvasNode,
+  fieldName: string,
+): { x: number; y: number } | null {
+  const meta = getNodeMeta(node.type)
+  if (!meta?.config_fields) return null
+  const idx = meta.config_fields.findIndex((f: any) => f.name === fieldName)
+  if (idx < 0) return null
+  const inputCount = meta.inputs?.length || 0
+  const outputCount = meta.outputs?.length || 0
+  const bodyHeight = Math.max(inputCount, outputCount) * PORT_HEIGHT + NODE_PADDING * 2
+  const configStartY = node.pos.y + HEADER_HEIGHT + bodyHeight + NODE_PADDING / 2
+  return {
+    x: node.pos.x + CONFIG_FIELD_PADDING + 6,
+    y: configStartY + idx * CONFIG_FIELD_HEIGHT + CONFIG_FIELD_HEIGHT / 2,
+  }
+}
+
 // Always-on inline config inputs: one positioned DOM control per config field
 // of every node, painted over the canvas. Values are bound one-way (`:value`)
 // and committed on change, so typing is never clobbered by re-renders (the
@@ -239,8 +268,13 @@ const fieldOverlays = computed<FieldOverlay[]>(() => {
       const height = (CONFIG_FIELD_HEIGHT - 4) * camera.value.zoom
       let value = node.data?.[field.name]
       if (value === undefined || value === null) value = field.default
-      const rowW = Math.max(width, 60)
-      const rowH = Math.max(height, 18)
+      // Scale exactly with the node (no floors) so fields track zoom.
+      const rowW = width
+      const rowH = height
+      const socketWorld = fieldSocketWorldPos(node, field.name)
+      const socketScreen = socketWorld
+        ? worldToScreen(socketWorld.x, socketWorld.y)
+        : { x: screen.x, y: screen.y + rowH / 2 }
       out.push({
         key: `${node.id}:${field.name}`,
         nodeId: node.id,
@@ -263,7 +297,7 @@ const fieldOverlays = computed<FieldOverlay[]>(() => {
         connected: props.connections.some(
           (c) => c.to.node === node.id && c.to.input === `field:${field.name}`,
         ),
-        socketScreen: { x: screen.x + rowW - 9, y: screen.y + rowH / 2 },
+        socketScreen,
       })
     }
   }
@@ -596,11 +630,19 @@ function drawConnections(ctx: CanvasRenderingContext2D) {
     if (!fromMeta || !toMeta) continue
 
     const outIdx = fromMeta.outputs.findIndex((p) => p.name === conn.from.output)
-    const inIdx = toMeta.inputs.findIndex((p) => p.name === conn.to.input)
-    if (outIdx < 0 || inIdx < 0) continue
-
+    if (outIdx < 0) continue
     const fromPos = getOutputPortPos(fromNode, outIdx)
-    const toPos = getInputPortPos(toNode, inIdx)
+
+    let toPos: { x: number; y: number }
+    if (conn.to.input.startsWith('field:')) {
+      const socket = fieldSocketWorldPos(toNode, conn.to.input.slice(6))
+      if (!socket) continue
+      toPos = socket
+    } else {
+      const inIdx = toMeta.inputs.findIndex((p) => p.name === conn.to.input)
+      if (inIdx < 0) continue
+      toPos = getInputPortPos(toNode, inIdx)
+    }
 
     const color = getPortColor(effPortType(fromNode, fromMeta.outputs[outIdx]))
     drawBezier(ctx, fromPos.x, fromPos.y, toPos.x, toPos.y, color)
@@ -1155,11 +1197,14 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
   flex: 0 0 auto;
   width: 8px;
   height: 8px;
-  margin-left: auto;
   border: 2px solid #555;
   border-radius: 50%;
   box-sizing: border-box;
   cursor: pointer;
+}
+
+.overlay-hex {
+  flex: 0 0 64px;
 }
 
 .field-socket.armed {
