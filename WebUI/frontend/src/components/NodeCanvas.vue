@@ -26,6 +26,8 @@
           :style="{
             borderColor: portColor(fo.socketType),
             background: fo.connected ? portColor(fo.socketType) : 'transparent',
+            width: `${8 * camera.zoom}px`,
+            height: `${8 * camera.zoom}px`,
           }"
           @mousedown.stop="onSocketMouseDown(fo)"
         />
@@ -915,8 +917,9 @@ function onMouseUp(e: MouseEvent) {
 
   if (state.mode === 'dragConnection' && state.connectFrom && !state.connectToPort) {
     // Dropped on a field value socket -> connect the field, hide its input.
+    const socketHitR = Math.max(6, 6 * camera.value.zoom)
     const fo = fieldOverlays.value.find(
-      (f) => Math.hypot(m.x - f.socketScreen.x, m.y - f.socketScreen.y) < 9,
+      (f) => Math.hypot(m.x - f.socketScreen.x, m.y - f.socketScreen.y) < socketHitR,
     )
     if (fo) {
       const srcNode = props.nodes.find((n) => n.id === state.connectFrom!.nodeId)
@@ -1205,6 +1208,7 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
 
 .overlay-hex {
   flex: 0 0 64px;
+  font-size: inherit;
 }
 
 .field-socket.armed {
@@ -1233,6 +1237,8 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
   outline: none;
   box-sizing: border-box;
   line-height: 1;
+  /* form controls don't inherit font-size by default; scale with the row */
+  font-size: inherit;
 }
 
 .overlay-input:focus,
