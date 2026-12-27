@@ -11,98 +11,97 @@
       tabindex="0"
       @keydown="onKeyDown"
     />
-    <div
-      v-if="editingField"
-      class="field-overlay"
-      :style="editingFieldStyle"
-      @mousedown.stop
-    >
-      <input
-        v-if="editingField.type === 'text'"
-        v-model="editingField.value"
-        class="overlay-input"
-        @blur="commitEditing"
-        @keydown.enter="commitEditing"
-      />
-      <select
-        v-else-if="editingField.type === 'device_select'"
-        v-model="editingField.value"
-        class="overlay-select"
-        @blur="commitEditing"
-        @change="commitEditing"
+    <div class="field-layer">
+      <div
+        v-for="fo in fieldOverlays"
+        :key="fo.key"
+        class="field-row"
+        :style="fo.style"
+        @mousedown.stop
       >
-        <option value="">— Select device —</option>
-        <option v-for="dev in devices" :key="dev.ieee" :value="dev.ieee">
-          {{ dev.name || dev.ieee }}
-        </option>
-      </select>
-      <select
-        v-else-if="editingField.type === 'group_select'"
-        v-model="editingField.value"
-        class="overlay-select"
-        @blur="commitEditing"
-        @change="commitEditing"
-      >
-        <option value="">— Select group —</option>
-        <!-- The graph stores the ZCL group address: membership sync and
-             groupcast both address the Zigbee group, not the DB row id. -->
-        <option v-for="g in groups" :key="g.id" :value="String(g.address)">
-          {{ g.name || `Group ${g.address}` }}
-        </option>
-      </select>
-      <input
-        v-else-if="editingField.type === 'number'"
-        v-model.number="editingField.value"
-        type="number"
-        class="overlay-input"
-        @blur="commitEditing"
-        @keydown.enter="commitEditing"
-      />
-      <input
-        v-else-if="editingField.type === 'checkbox'"
-        v-model="editingField.value"
-        type="checkbox"
-        class="overlay-checkbox"
-        @change="commitEditing"
-      />
-      <input
-        v-else-if="editingField.type === 'color'"
-        v-model="editingField.value"
-        type="color"
-        class="overlay-color"
-        @blur="commitEditing"
-        @change="commitEditing"
-      />
-      <input
-        v-else-if="editingField.type === 'time'"
-        v-model="editingField.value"
-        type="time"
-        class="overlay-input"
-        @blur="commitEditing"
-        @keydown.enter="commitEditing"
-      />
-      <input
-        v-else-if="editingField.type === 'range'"
-        v-model.number="editingField.value"
-        type="range"
-        :min="editingField.min"
-        :max="editingField.max"
-        :step="editingField.step"
-        class="overlay-range"
-        @blur="commitEditing"
-        @change="commitEditing"
-      />
-      <select
-        v-else-if="editingField.type === 'select'"
-        v-model="editingField.value"
-        class="overlay-select"
-        @blur="commitEditing"
-        @change="commitEditing"
-      >
-        <option v-for="opt in editingField.options" :key="opt.value" :value="opt.value">
-          {{ opt.label }}
-        </option>
-      </select>
+        <span class="field-label">{{ fo.label }}</span>
+        <input
+          v-if="fo.type === 'text'"
+          :value="fo.value"
+          class="overlay-input"
+          @change="commitField(fo, $event)"
+          @keydown.enter="commitField(fo, $event)"
+        />
+        <input
+          v-else-if="fo.type === 'number'"
+          :value="fo.value"
+          type="number"
+          class="overlay-input"
+          @change="commitField(fo, $event)"
+          @keydown.enter="commitField(fo, $event)"
+        />
+        <input
+          v-else-if="fo.type === 'checkbox'"
+          :checked="fo.value"
+          type="checkbox"
+          class="overlay-checkbox"
+          @change="commitField(fo, $event)"
+        />
+        <input
+          v-else-if="fo.type === 'color'"
+          :value="fo.value"
+          type="color"
+          class="overlay-color"
+          @change="commitField(fo, $event)"
+        />
+        <input
+          v-else-if="fo.type === 'time'"
+          :value="fo.value"
+          type="time"
+          class="overlay-input"
+          @change="commitField(fo, $event)"
+        />
+        <input
+          v-else-if="fo.type === 'range'"
+          :value="fo.value"
+          type="range"
+          :min="fo.min"
+          :max="fo.max"
+          :step="fo.step"
+          class="overlay-range"
+          @change="commitField(fo, $event)"
+        />
+        <select
+          v-else-if="fo.type === 'device_select'"
+          :value="fo.value"
+          class="overlay-select"
+          @change="commitField(fo, $event)"
+        >
+          <option value="">— Select device —</option>
+          <option v-for="dev in devices" :key="dev.ieee" :value="dev.ieee">
+            {{ dev.name || dev.ieee }}
+          </option>
+        </select>
+        <select
+          v-else-if="fo.type === 'group_select'"
+          :value="fo.value !== undefined && fo.value !== null ? String(fo.value) : ''"
+          class="overlay-select"
+          @change="commitField(fo, $event)"
+        >
+          <option value="">— Select group —</option>
+          <!-- The graph stores the ZCL group address: membership sync and
+               groupcast both address the Zigbee group, not the DB row id. -->
+          <option v-for="g in groups" :key="g.id" :value="String(g.address)">
+            {{ g.name || `Group ${g.address}` }}
+          </option>
+        </select>
+        <select
+          v-else-if="fo.type === 'select'"
+          :value="fo.value"
+          class="overlay-select"
+          @change="commitField(fo, $event)"
+        >
+          <option v-for="opt in fo.options" :key="opt.value" :value="opt.value">
+            {{ opt.label }}
+          </option>
+        </select>
+        <span v-else class="field-unknown">{{ fo.type }}</span>
+      </div>
     </div>
   </div>
 </template>
@@ -117,6 +116,21 @@ interface NodeTypeMeta {
   label: string
   inputs: { name: string; label: string; type: string }[]
   outputs: { name: string; label: string; type: string }[]
+  config_fields?: any[]
+}
+
+interface FieldOverlay {
+  key: string
+  nodeId: string
+  fieldName: string
+  label: string
+  type: string
+  value: any
+  options?: { value: any; label: string }[]
+  min?: number
+  max?: number
+  step?: number
+  style: Record<string, string>
 }
 
 interface CanvasNode {
@@ -176,40 +190,64 @@ const clipboard = ref<{
   connections: CanvasConnection[]
 } | null>(null)
 
-const editingField = ref<{
-  nodeId: string
-  fieldName: string
-  type: string
-  value: any
-  options?: { value: string; label: string }[]
-  fieldIndex: number
-  min?: number
-  max?: number
-  step?: number
-} | null>(null)
-
-const editingFieldStyle = computed(() => {
-  if (!editingField.value) return {}
-  const node = props.nodes.find((n) => n.id === editingField.value!.nodeId)
-  if (!node) return {}
-  const meta = getNodeMeta(node.type)
-  const inputCount = meta?.inputs?.length || 0
-  const outputCount = meta?.outputs?.length || 0
-  const bodyHeight = Math.max(inputCount, outputCount) * PORT_HEIGHT + NODE_PADDING * 2
-  const fieldIndex = editingField.value.fieldIndex
-  const fieldY = node.pos.y + HEADER_HEIGHT + bodyHeight + NODE_PADDING / 2 + fieldIndex * CONFIG_FIELD_HEIGHT
-  const screenPos = worldToScreen(node.pos.x + CONFIG_FIELD_PADDING, fieldY)
-  const screenW = (NODE_WIDTH - CONFIG_FIELD_PADDING * 2) * camera.value.zoom
-  const screenH = CONFIG_FIELD_HEIGHT * camera.value.zoom
-  const fontSize = Math.max(10, 11 * camera.value.zoom)
-  return {
-    left: `${screenPos.x}px`,
-    top: `${screenPos.y}px`,
-    width: `${Math.max(screenW, 60)}px`,
-    height: `${Math.max(screenH, 20)}px`,
-    fontSize: `${fontSize}px`,
+// Always-on inline config inputs: one positioned DOM control per config field
+// of every node, painted over the canvas. Values are bound one-way (`:value`)
+// and committed on change, so typing is never clobbered by re-renders (the
+// bound value only changes after a commit).
+const fieldOverlays = computed<FieldOverlay[]>(() => {
+  const out: FieldOverlay[] = []
+  for (const node of props.nodes) {
+    const meta = getNodeMeta(node.type)
+    if (!meta?.config_fields?.length) continue
+    const inputCount = meta.inputs?.length || 0
+    const outputCount = meta.outputs?.length || 0
+    const bodyHeight = Math.max(inputCount, outputCount) * PORT_HEIGHT + NODE_PADDING * 2
+    const configStartY = node.pos.y + HEADER_HEIGHT + bodyHeight + NODE_PADDING / 2
+    for (let i = 0; i < meta.config_fields.length; i++) {
+      const field = meta.config_fields[i]
+      const fy = configStartY + i * CONFIG_FIELD_HEIGHT
+      const screen = worldToScreen(node.pos.x + CONFIG_FIELD_PADDING, fy)
+      const width = (NODE_WIDTH - CONFIG_FIELD_PADDING * 2) * camera.value.zoom
+      const height = CONFIG_FIELD_HEIGHT * camera.value.zoom
+      let value = node.data?.[field.name]
+      if (value === undefined || value === null) value = field.default
+      out.push({
+        key: `${node.id}:${field.name}`,
+        nodeId: node.id,
+        fieldName: field.name,
+        label: field.label,
+        type: field.type,
+        value,
+        options: field.options,
+        min: field.min,
+        max: field.max,
+        step: field.step,
+        style: {
+          left: `${screen.x}px`,
+          top: `${screen.y}px`,
+          width: `${Math.max(width, 60)}px`,
+          height: `${Math.max(height, 18)}px`,
+          fontSize: `${Math.max(9, 10 * camera.value.zoom)}px`,
+        },
+      })
+    }
   }
+  return out
 })
+
+function commitField(fo: FieldOverlay, e: Event) {
+  const el = e.target as HTMLInputElement
+  let value: any
+  if (fo.type === 'checkbox') {
+    value = el.checked
+  } else if (fo.type === 'number' || fo.type === 'range') {
+    const n = parseFloat(el.value)
+    value = Number.isNaN(n) ? fo.value : n
+  } else {
+    value = el.value
+  }
+  emit('updateNodeData', fo.nodeId, { [fo.fieldName]: value })
+}
 
 // Mouse interaction state
 const mouseState = ref<{
@@ -723,12 +761,6 @@ function onMouseDown(e: MouseEvent) {
     return
   }
 
-  // Close any open editing field when clicking elsewhere on the canvas.
-  // Clicks inside the overlay are stopped with @mousedown.stop.
-  if (editingField.value) {
-    commitEditing()
-  }
-
   canvasRef.value?.focus()
   const m = getMousePos(e)
   const world = screenToWorld(m.x, m.y)
@@ -768,38 +800,10 @@ function onMouseDown(e: MouseEvent) {
     }
   }
 
-  // Check node body (and inline config fields)
+  // Check node body (config fields are DOM inputs layered on top, so the
+  // canvas only handles header/port/body drags and selection here).
   const nodeHit = hitTestNode(world.x, world.y)
   if (nodeHit) {
-    const fieldHit = hitTestConfigField(world.x, world.y, nodeHit)
-    if (fieldHit) {
-      const meta = getNodeMeta(nodeHit.type)
-      const fieldDef = meta?.config_fields?.find((f: any) => f.name === fieldHit.fieldName)
-      const inputCount = meta?.inputs?.length || 0
-      const outputCount = meta?.outputs?.length || 0
-      const bodyHeight = Math.max(inputCount, outputCount) * PORT_HEIGHT + NODE_PADDING * 2
-      const fieldIndex = meta?.config_fields?.findIndex((f: any) => f.name === fieldHit.fieldName) ?? 0
-
-      let value = nodeHit.data?.[fieldHit.fieldName]
-      if (value === undefined || value === null) value = fieldDef?.default
-
-      editingField.value = {
-        nodeId: nodeHit.id,
-        fieldName: fieldHit.fieldName,
-        type: fieldHit.fieldType,
-        value,
-        options: fieldDef?.options,
-        fieldIndex,
-        min: fieldDef?.min,
-        max: fieldDef?.max,
-        step: fieldDef?.step,
-      }
-
-      emit('selectNode', nodeHit.id)
-      render()
-      return
-    }
-
     // Multi-select handling
     const currentSelection = props.selectedNodeIds || []
     if (e.shiftKey) {
@@ -839,7 +843,6 @@ function onMouseDown(e: MouseEvent) {
 }
 
 function onMouseMove(e: MouseEvent) {
-  if (editingField.value) return
   const m = getMousePos(e)
   const state = mouseState.value
 
@@ -877,7 +880,6 @@ function onMouseMove(e: MouseEvent) {
 }
 
 function onMouseUp(e: MouseEvent) {
-  if (editingField.value) return
   const state = mouseState.value
   if (state.mode === 'idle') return
 
@@ -966,14 +968,6 @@ function onWindowMouseUp(e: MouseEvent) {
 function _attachGlobalListeners() {
   window.addEventListener('mousemove', onWindowMouseMove)
   window.addEventListener('mouseup', onWindowMouseUp)
-}
-
-function commitEditing() {
-  if (!editingField.value) return
-  const { nodeId, fieldName, value } = editingField.value
-  emit('updateNodeData', nodeId, { [fieldName]: value })
-  editingField.value = null
-  render()
 }
 
 function onWheel(e: WheelEvent) {
@@ -1099,16 +1093,44 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
   cursor: grabbing;
 }
 
-.field-overlay {
+.field-layer {
   position: absolute;
-  z-index: 10;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.field-row {
+  position: absolute;
+  pointer-events: auto;
   display: flex;
   align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  background: #222;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.field-label {
+  flex: 0 0 auto;
+  max-width: 50%;
+  color: #aaa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.field-unknown {
+  color: #888;
+  white-space: nowrap;
 }
 
 .overlay-input,
 .overlay-select {
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   height: 100%;
   background: #2a2a2a;
   border: 1px solid #00ff88;
@@ -1121,6 +1143,7 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
 }
 
 .overlay-checkbox {
+  flex: 0 0 auto;
   width: 16px;
   height: 16px;
   accent-color: #00ff88;
@@ -1128,7 +1151,8 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
 }
 
 .overlay-color {
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   height: 100%;
   border: none;
   padding: 0;
@@ -1137,7 +1161,8 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
 }
 
 .overlay-range {
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   height: 100%;
   cursor: pointer;
   accent-color: #00ff88;
