@@ -158,7 +158,9 @@ class DeviceSetColorExecutor(NodeExecutor):
             params["endpoint"] = endpoint
         try:
             if group_id is not None:
-                result = await ctx.hub_service.send_group_command(group_id, DeviceCommand.COLOR, params)
+                result = await ctx.hub_service.send_group_command(
+                    group_id, DeviceCommand.COLOR, params
+                )
             else:
                 result = await ctx.hub_service.send_command(ieee, DeviceCommand.COLOR, params)
             logger.info("device_set_color_executed", ieee=target, color=color)
@@ -208,9 +210,7 @@ class DeviceSetLevelExecutor(NodeExecutor):
                     group_id, DeviceCommand.LEVEL, level_params
                 )
             else:
-                result = await ctx.hub_service.send_command(
-                    ieee, DeviceCommand.LEVEL, level_params
-                )
+                result = await ctx.hub_service.send_command(ieee, DeviceCommand.LEVEL, level_params)
             logger.info("device_set_level_executed", ieee=target, level=level)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
         except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
@@ -258,9 +258,7 @@ class DeviceSetColorTemperatureExecutor(NodeExecutor):
                     group_id, DeviceCommand.COLOR_CT, ct_params
                 )
             else:
-                result = await ctx.hub_service.send_command(
-                    ieee, DeviceCommand.COLOR_CT, ct_params
-                )
+                result = await ctx.hub_service.send_command(ieee, DeviceCommand.COLOR_CT, ct_params)
             logger.info("device_set_ct_executed", ieee=target, ct=ct)
             return {"device": device, "ack": True, "correlation_id": result.get("correlation_id")}
         except Exception as exc:  # noqa: BLE001 - graph must survive a failed command
@@ -284,6 +282,33 @@ class ColorTemperaturePickerExecutor(NodeExecutor):
         # Convert Kelvin to mireds
         ct = int(1_000_000 / kelvin)
         return {"ct": ct}
+
+
+@register_executor
+class ColorRgbToXyExecutor(NodeExecutor):
+    node_type = "color_rgb_to_xy"
+
+    async def execute(self, ctx, node, inputs):
+        try:
+            r = int(inputs.get("r", 0))
+            g = int(inputs.get("g", 0))
+            b = int(inputs.get("b", 0))
+        except (TypeError, ValueError):
+            logger.warning("color_rgb_to_xy_bad_input", node_id=node.id)
+            return {}
+
+        def linearize(c: float) -> float:
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+        rl, gl, bl = linearize(r / 255), linearize(g / 255), linearize(b / 255)
+        # sRGB (D65) linear RGB -> XYZ, then chromaticity coordinates.
+        big_x = 0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl
+        big_y = 0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl
+        big_z = 0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl
+        total = big_x + big_y + big_z
+        if total <= 0:
+            return {"x": 0.0, "y": 0.0}
+        return {"x": big_x / total, "y": big_y / total}
 
 
 # ---------------------------------------------------------------------------

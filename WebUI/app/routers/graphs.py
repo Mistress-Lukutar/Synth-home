@@ -188,4 +188,33 @@ async def validate_graph(
             errors.append(f"Node {c.to['node']} input {c.to['input']} has multiple connections")
         target_inputs.add(key)
 
+    # Type compatibility (warnings only — never block saving a stored graph).
+    node_index = {n.id: n for n in req.nodes}
+
+    def _port_type(node, port_name: str, is_output: bool) -> str | None:
+        """Resolve a port's effective data type (``math`` follows its config)."""
+        meta = registry.get(node.type)
+        if meta is None:
+            return None
+        ports = meta.outputs if is_output else meta.inputs
+        declared = next((p.type for p in ports if p.name == port_name), None)
+        if declared is None:
+            return None
+        if node.type == "math" and port_name in ("a", "b", "result"):
+            return "int" if (node.data or {}).get("type") == "int" else "float"
+        return declared
+
+    for c in req.connections:
+        src = node_index.get(c.from_["node"])
+        dst = node_index.get(c.to["node"])
+        if src is None or dst is None:
+            continue  # dangling connection; already reported as an error
+        src_type = _port_type(src, c.from_["output"], True)
+        dst_type = _port_type(dst, c.to["input"], False)
+        if src_type is not None and dst_type is not None and src_type != dst_type:
+            warnings.append(
+                f"Connection {c.id}: type mismatch {src_type} -> {dst_type} "
+                "(insert a converter node)"
+            )
+
     return GraphValidationResult(valid=len(errors) == 0, errors=errors, warnings=warnings)

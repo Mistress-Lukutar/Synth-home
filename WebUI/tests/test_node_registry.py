@@ -48,11 +48,45 @@ def test_registry_includes_panel_nodes(auth_client):
 def test_registry_includes_chart_capture_nodes(auth_client):
     response = auth_client.get("/api/nodes/registry")
     data = response.json()
-    triggers = data.get("trigger", [])
-    assert any(n["type"] == "trigger_interval" for n in triggers)
+    flow_nodes = data.get("flow", [])
+    assert any(n["type"] == "trigger_interval" for n in flow_nodes)
     device_nodes = data.get("device", [])
     record_nodes = [n for n in device_nodes if n["type"] == "telemetry_record"]
     assert record_nodes, "telemetry_record node missing"
     keys = {o["value"] for o in record_nodes[0]["config_fields"][1]["options"]}
     assert "power_w" in keys
     assert "on" not in keys  # history whitelist only
+
+
+def test_registry_categories_reorganized(auth_client):
+    """Trigger + flow-control nodes live in `flow`; numeric logic/math in `math`."""
+    data = auth_client.get("/api/nodes/registry").json()
+    # `flow` absorbs the old trigger and logic categories
+    assert "flow" in data
+    flow_types = {n["type"] for n in data["flow"]}
+    assert {
+        "trigger_schedule",
+        "trigger_interval",
+        "trigger_device_event",
+        "flow_if",
+        "flow_or",
+        "flow_delay",
+    } <= flow_types
+    # old categories are dissolved
+    assert "logic" not in data
+    assert "trigger" not in data
+    # `math` holds the unified node, compare and converters; math_add is gone
+    math_types = {n["type"] for n in data.get("math", [])}
+    assert {"math", "math_compare", "convert_float_to_int", "convert_int_to_float"} <= math_types
+    assert "math_add" not in math_types
+
+
+def test_math_node_config(auth_client):
+    """The unified Math node exposes operation and operand-type selectors."""
+    data = auth_client.get("/api/nodes/registry").json()
+    math_node = next(n for n in data["math"] if n["type"] == "math")
+    fields = {f["name"]: f for f in math_node["config_fields"]}
+    assert "operation" in fields and "type" in fields
+    ops = {o["value"] for o in fields["operation"]["options"]}
+    assert ops == {"add", "sub", "mul", "div", "mod", "min", "max"}
+    assert {o["value"] for o in fields["type"]["options"]} == {"int", "float"}

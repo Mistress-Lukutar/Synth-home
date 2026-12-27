@@ -519,11 +519,14 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
         ),
         # --- Math ----------------------------------------------------------
+        # The `math` node declares float ports; the *effective* port type is
+        # driven by its `type` config (int/float) so inputs and the result stay
+        # in one numeric type. Frontend + validate resolve this dynamically.
         NodeTypeMeta(
-            type="math_add",
+            type="math",
             category="math",
-            label="Add",
-            description="Add two numbers.",
+            label="Math",
+            description="Arithmetic over two numbers (int or float).",
             inputs=[
                 NodePortMeta(name="a", label="A", type="float"),
                 NodePortMeta(name="b", label="B", type="float"),
@@ -531,13 +534,39 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             outputs=[
                 NodePortMeta(name="result", label="Result", type="float"),
             ],
-            config_fields=[],
+            config_fields=[
+                NodeConfigField(
+                    name="operation",
+                    label="Operation",
+                    type="select",
+                    default="add",
+                    options=[
+                        {"value": "add", "label": "A + B"},
+                        {"value": "sub", "label": "A - B"},
+                        {"value": "mul", "label": "A × B"},
+                        {"value": "div", "label": "A ÷ B"},
+                        {"value": "mod", "label": "A mod B"},
+                        {"value": "min", "label": "min(A, B)"},
+                        {"value": "max", "label": "max(A, B)"},
+                    ],
+                ),
+                NodeConfigField(
+                    name="type",
+                    label="Operand type",
+                    type="select",
+                    default="float",
+                    options=[
+                        {"value": "int", "label": "Integer"},
+                        {"value": "float", "label": "Float"},
+                    ],
+                ),
+            ],
         ),
         NodeTypeMeta(
             type="math_compare",
             category="math",
             label="Compare",
-            description="Compare two numbers.",
+            description="Compare two numbers (emits gt/eq/lt).",
             inputs=[
                 NodePortMeta(name="a", label="A", type="float"),
                 NodePortMeta(name="b", label="B", type="float"),
@@ -547,24 +576,50 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                 NodePortMeta(name="eq", label="A = B", type="bool"),
                 NodePortMeta(name="lt", label="A < B", type="bool"),
             ],
+            config_fields=[],
+        ),
+        NodeTypeMeta(
+            type="convert_float_to_int",
+            category="math",
+            label="Float → Int",
+            description="Convert a float to an integer.",
+            inputs=[
+                NodePortMeta(name="value", label="Value", type="float"),
+            ],
+            outputs=[
+                NodePortMeta(name="result", label="Result", type="int"),
+            ],
             config_fields=[
                 NodeConfigField(
                     name="mode",
-                    label="Mode",
+                    label="Rounding",
                     type="select",
-                    default="gt",
+                    default="round",
                     options=[
-                        {"value": "gt", "label": "Greater than"},
-                        {"value": "eq", "label": "Equal"},
-                        {"value": "lt", "label": "Less than"},
+                        {"value": "floor", "label": "Floor"},
+                        {"value": "ceil", "label": "Ceil"},
+                        {"value": "round", "label": "Round"},
                     ],
                 ),
             ],
         ),
+        NodeTypeMeta(
+            type="convert_int_to_float",
+            category="math",
+            label="Int → Float",
+            description="Convert an integer to a float.",
+            inputs=[
+                NodePortMeta(name="value", label="Value", type="int"),
+            ],
+            outputs=[
+                NodePortMeta(name="result", label="Result", type="float"),
+            ],
+            config_fields=[],
+        ),
         # --- Logic / Flow --------------------------------------------------
         NodeTypeMeta(
             type="flow_if",
-            category="logic",
+            category="flow",
             label="If",
             description="Branch execution based on a boolean condition.",
             inputs=[
@@ -579,7 +634,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
         ),
         NodeTypeMeta(
             type="flow_delay",
-            category="logic",
+            category="flow",
             label="Delay",
             description="Wait N seconds before emitting a trigger.",
             inputs=[
@@ -594,7 +649,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
         ),
         NodeTypeMeta(
             type="flow_or",
-            category="logic",
+            category="flow",
             label="OR",
             description="Emit a trigger when either input trigger fires.",
             inputs=[
@@ -609,7 +664,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
         # --- Triggers ------------------------------------------------------
         NodeTypeMeta(
             type="trigger_schedule",
-            category="trigger",
+            category="flow",
             label="Schedule",
             description="Emit a trigger at a specific time on selected days.",
             outputs=[
@@ -624,7 +679,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
         ),
         NodeTypeMeta(
             type="trigger_interval",
-            category="trigger",
+            category="flow",
             label="Interval",
             description="Emit a trigger every N seconds.",
             outputs=[
@@ -644,7 +699,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
         ),
         NodeTypeMeta(
             type="trigger_device_event",
-            category="trigger",
+            category="flow",
             label="Device Event",
             description="React to a Zigbee device event.",
             outputs=[
