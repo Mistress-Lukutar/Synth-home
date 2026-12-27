@@ -20,87 +20,98 @@
         @mousedown.stop
       >
         <span class="field-label">{{ fo.label }}</span>
-        <input
-          v-if="fo.type === 'text'"
-          :value="fo.value"
-          class="overlay-input"
-          @change="commitField(fo, $event)"
-          @keydown.enter="commitField(fo, $event)"
+        <template v-if="!fo.connected">
+          <input
+            v-if="fo.type === 'text'"
+            :value="fo.value"
+            class="overlay-input"
+            @change="commitField(fo, $event)"
+            @keydown.enter="commitField(fo, $event)"
+          />
+          <input
+            v-else-if="fo.type === 'number'"
+            :value="fo.value"
+            type="number"
+            class="overlay-input"
+            @change="commitField(fo, $event)"
+            @keydown.enter="commitField(fo, $event)"
+          />
+          <input
+            v-else-if="fo.type === 'checkbox'"
+            :checked="fo.value"
+            type="checkbox"
+            class="overlay-checkbox"
+            @change="commitField(fo, $event)"
+          />
+          <input
+            v-else-if="fo.type === 'color'"
+            :value="fo.value"
+            type="color"
+            class="overlay-color"
+            @change="commitField(fo, $event)"
+          />
+          <input
+            v-else-if="fo.type === 'time'"
+            :value="fo.value"
+            type="time"
+            class="overlay-input"
+            @change="commitField(fo, $event)"
+          />
+          <input
+            v-else-if="fo.type === 'range'"
+            :value="fo.value"
+            type="range"
+            :min="fo.min"
+            :max="fo.max"
+            :step="fo.step"
+            class="overlay-range"
+            @change="commitField(fo, $event)"
+          />
+          <select
+            v-else-if="fo.type === 'device_select'"
+            :value="fo.value"
+            class="overlay-select"
+            @change="commitField(fo, $event)"
+          >
+            <option value="">— Select device —</option>
+            <option v-for="dev in devices" :key="dev.ieee" :value="dev.ieee">
+              {{ dev.name || dev.ieee }}
+            </option>
+          </select>
+          <select
+            v-else-if="fo.type === 'group_select'"
+            :value="fo.value !== undefined && fo.value !== null ? String(fo.value) : ''"
+            class="overlay-select"
+            @change="commitField(fo, $event)"
+          >
+            <option value="">— Select group —</option>
+            <!-- The graph stores the ZCL group address: membership sync and
+                 groupcast both address the Zigbee group, not the DB row id. -->
+            <option v-for="g in groups" :key="g.id" :value="String(g.address)">
+              {{ g.name || `Group ${g.address}` }}
+            </option>
+          </select>
+          <select
+            v-else-if="fo.type === 'select'"
+            :value="fo.value"
+            class="overlay-select"
+            @change="commitField(fo, $event)"
+          >
+            <option v-for="opt in fo.options" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
+          </select>
+          <span v-else class="field-unknown">{{ fo.type }}</span>
+        </template>
+        <span
+          class="field-socket"
+          :class="{ armed: mouseState.mode === 'dragConnection', lit: fo.connected }"
+          :style="{
+            borderColor: portColor(fo.socketType),
+            background: fo.connected ? portColor(fo.socketType) : 'transparent',
+          }"
+          @mousedown.stop="onSocketMouseDown(fo)"
         />
-        <input
-          v-else-if="fo.type === 'number'"
-          :value="fo.value"
-          type="number"
-          class="overlay-input"
-          @change="commitField(fo, $event)"
-          @keydown.enter="commitField(fo, $event)"
-        />
-        <input
-          v-else-if="fo.type === 'checkbox'"
-          :checked="fo.value"
-          type="checkbox"
-          class="overlay-checkbox"
-          @change="commitField(fo, $event)"
-        />
-        <input
-          v-else-if="fo.type === 'color'"
-          :value="fo.value"
-          type="color"
-          class="overlay-color"
-          @change="commitField(fo, $event)"
-        />
-        <input
-          v-else-if="fo.type === 'time'"
-          :value="fo.value"
-          type="time"
-          class="overlay-input"
-          @change="commitField(fo, $event)"
-        />
-        <input
-          v-else-if="fo.type === 'range'"
-          :value="fo.value"
-          type="range"
-          :min="fo.min"
-          :max="fo.max"
-          :step="fo.step"
-          class="overlay-range"
-          @change="commitField(fo, $event)"
-        />
-        <select
-          v-else-if="fo.type === 'device_select'"
-          :value="fo.value"
-          class="overlay-select"
-          @change="commitField(fo, $event)"
-        >
-          <option value="">— Select device —</option>
-          <option v-for="dev in devices" :key="dev.ieee" :value="dev.ieee">
-            {{ dev.name || dev.ieee }}
-          </option>
-        </select>
-        <select
-          v-else-if="fo.type === 'group_select'"
-          :value="fo.value !== undefined && fo.value !== null ? String(fo.value) : ''"
-          class="overlay-select"
-          @change="commitField(fo, $event)"
-        >
-          <option value="">— Select group —</option>
-          <!-- The graph stores the ZCL group address: membership sync and
-               groupcast both address the Zigbee group, not the DB row id. -->
-          <option v-for="g in groups" :key="g.id" :value="String(g.address)">
-            {{ g.name || `Group ${g.address}` }}
-          </option>
-        </select>
-        <select
-          v-else-if="fo.type === 'select'"
-          :value="fo.value"
-          class="overlay-select"
-          @change="commitField(fo, $event)"
-        >
-          <option v-for="opt in fo.options" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
-        <span v-else class="field-unknown">{{ fo.type }}</span>
       </div>
     </div>
   </div>
@@ -131,6 +142,22 @@ interface FieldOverlay {
   max?: number
   step?: number
   style: Record<string, string>
+  socketType: string
+  connected: boolean
+  socketScreen: { x: number; y: number }
+}
+
+/** Config-field type -> data type used for its value-socket colour. */
+const FIELD_SOCKET_TYPE: Record<string, string> = {
+  checkbox: 'bool',
+  number: 'int',
+  range: 'int',
+  color: 'color',
+  text: 'string',
+  time: 'string',
+  select: 'string',
+  device_select: 'device',
+  group_select: 'device',
 }
 
 interface CanvasNode {
@@ -212,6 +239,8 @@ const fieldOverlays = computed<FieldOverlay[]>(() => {
       const height = (CONFIG_FIELD_HEIGHT - 4) * camera.value.zoom
       let value = node.data?.[field.name]
       if (value === undefined || value === null) value = field.default
+      const rowW = Math.max(width, 60)
+      const rowH = Math.max(height, 18)
       out.push({
         key: `${node.id}:${field.name}`,
         nodeId: node.id,
@@ -226,15 +255,37 @@ const fieldOverlays = computed<FieldOverlay[]>(() => {
         style: {
           left: `${screen.x}px`,
           top: `${screen.y}px`,
-          width: `${Math.max(width, 60)}px`,
-          height: `${Math.max(height, 18)}px`,
+          width: `${rowW}px`,
+          height: `${rowH}px`,
           fontSize: `${Math.max(9, 10 * camera.value.zoom)}px`,
         },
+        socketType: FIELD_SOCKET_TYPE[field.type] || 'any',
+        connected: props.connections.some(
+          (c) => c.to.node === node.id && c.to.input === `field:${field.name}`,
+        ),
+        socketScreen: { x: screen.x + rowW - 9, y: screen.y + rowH / 2 },
       })
     }
   }
   return out
 })
+
+function onSocketMouseDown(fo: FieldOverlay) {
+  // Unplug a connected field socket: drop the wire and re-drag from its source.
+  if (!fo.connected) return
+  const conn = props.connections.find(
+    (c) => c.to.node === fo.nodeId && c.to.input === `field:${fo.fieldName}`,
+  )
+  if (!conn) return
+  emit('updateConnections', props.connections.filter((c) => c !== conn))
+  const state = mouseState.value
+  state.mode = 'dragConnection'
+  state.connectFrom = { nodeId: conn.from.node, output: conn.from.output }
+  state.connectToPort = null
+  emit('gestureBegin')
+  _attachGlobalListeners()
+  render()
+}
 
 function commitField(fo: FieldOverlay, e: Event) {
   const el = e.target as HTMLInputElement
@@ -820,7 +871,32 @@ function onMouseUp(e: MouseEvent) {
 
   const m = getMousePos(e)
 
-  if (state.mode === 'dragConnection' && state.connectFrom && state.connectToPort) {
+  if (state.mode === 'dragConnection' && state.connectFrom && !state.connectToPort) {
+    // Dropped on a field value socket -> connect the field, hide its input.
+    const fo = fieldOverlays.value.find(
+      (f) => Math.hypot(m.x - f.socketScreen.x, m.y - f.socketScreen.y) < 9,
+    )
+    if (fo) {
+      const srcNode = props.nodes.find((n) => n.id === state.connectFrom!.nodeId)
+      const srcPort = srcNode
+        ? getNodeMeta(srcNode.type)?.outputs.find((p) => p.name === state.connectFrom!.output)
+        : undefined
+      if (srcPort && srcPort.type === fo.socketType) {
+        const existing = props.connections.find(
+          (c) => c.to.node === fo.nodeId && c.to.input === `field:${fo.fieldName}`,
+        )
+        const newConns = existing
+          ? props.connections.filter((c) => c !== existing)
+          : [...props.connections]
+        newConns.push({
+          id: `c_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          from: { node: state.connectFrom.nodeId, output: state.connectFrom.output },
+          to: { node: fo.nodeId, input: `field:${fo.fieldName}` },
+        })
+        emit('updateConnections', newConns)
+      }
+    }
+  } else if (state.mode === 'dragConnection' && state.connectFrom && state.connectToPort) {
     // Create connection
     const fromNodeId = state.connectFrom.nodeId
     const fromOutput = state.connectFrom.output
@@ -1073,6 +1149,22 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
 .field-unknown {
   color: #888;
   white-space: nowrap;
+}
+
+.field-socket {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border: 2px solid #555;
+  border-radius: 50%;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.field-socket.armed {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12);
 }
 
 .overlay-input,
