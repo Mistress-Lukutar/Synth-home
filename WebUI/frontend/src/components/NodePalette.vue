@@ -36,6 +36,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { categoryColor } from '../graphTheme'
 
 interface NodeTypeMeta {
   type: string
@@ -61,21 +62,6 @@ function toggleCategory(cat: string) {
 
 function formatCategory(cat: string): string {
   return cat.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
-}
-
-function categoryColor(cat: string): string {
-  const map: Record<string, string> = {
-    primitive: '#ffaa00',
-    device: '#00ff88',
-    color: '#ff55ff',
-    panel: '#00ccff',
-    math: '#ff5555',
-    logic: '#ffff55',
-    trigger: '#aa88ff',
-    custom: '#ff77aa',
-    group: '#00ffcc',
-  }
-  return map[cat] || '#888'
 }
 
 const filteredGroups = computed(() => {

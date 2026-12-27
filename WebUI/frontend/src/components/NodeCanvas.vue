@@ -109,6 +109,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
+import { categoryColor, portColor } from '../graphTheme'
 
 interface NodeTypeMeta {
   type: string
@@ -259,34 +260,8 @@ function getNodeHeight(node: CanvasNode): number {
   return HEADER_HEIGHT + bodyHeight + configHeight
 }
 
-function getCategoryColor(category: string): string {
-  const map: Record<string, string> = {
-    primitive: '#ffaa00',
-    device: '#00ff88',
-    color: '#ff55ff',
-    panel: '#00ccff',
-    math: '#ff5555',
-    logic: '#ffff55',
-    trigger: '#aa88ff',
-    custom: '#ff77aa',
-    group: '#00ffcc',
-  }
-  return map[category] || '#666'
-}
-
-function getPortColor(type: string): string {
-  const map: Record<string, string> = {
-    bool: '#ff5555',
-    int: '#55aaff',
-    float: '#55aaff',
-    string: '#ffaa55',
-    device: '#00ff88',
-    color: '#ff55ff',
-    trigger: '#ffff55',
-    any: '#888',
-  }
-  return map[type] || '#888'
-}
+const getCategoryColor = categoryColor
+const getPortColor = portColor
 
 // Coordinate transforms
 function screenToWorld(sx: number, sy: number): { x: number; y: number } {
