@@ -22,13 +22,17 @@
       >
         <span
           class="field-socket"
-          :class="{ armed: mouseState.mode === 'dragConnection', lit: fo.connected }"
+          :class="{ armed: mouseState.mode === 'dragConnection' && !mouseState.connectFromField, lit: fo.connected }"
           :style="{
             borderColor: portColor(fo.socketType),
             background: fo.connected ? portColor(fo.socketType) : 'transparent',
             width: `${8 * camera.zoom}px`,
             height: `${8 * camera.zoom}px`,
           }"
+          @mousedown.stop="onSocketMouseDown(fo)"
+        />
+        <span
+          class="field-socket-hit"
           @mousedown.stop="onSocketMouseDown(fo)"
         />
         <span class="field-label">{{ fo.label }}</span>
@@ -307,17 +311,25 @@ const fieldOverlays = computed<FieldOverlay[]>(() => {
 })
 
 function onSocketMouseDown(fo: FieldOverlay) {
-  // Unplug a connected field socket: drop the wire and re-drag from its source.
-  if (!fo.connected) return
-  const conn = props.connections.find(
-    (c) => c.to.node === fo.nodeId && c.to.input === `field:${fo.fieldName}`,
-  )
-  if (!conn) return
-  emit('updateConnections', props.connections.filter((c) => c !== conn))
   const state = mouseState.value
-  state.mode = 'dragConnection'
-  state.connectFrom = { nodeId: conn.from.node, output: conn.from.output }
   state.connectToPort = null
+  if (fo.connected) {
+    // Unplug a connected field socket: drop the wire and re-drag from its source.
+    const conn = props.connections.find(
+      (c) => c.to.node === fo.nodeId && c.to.input === `field:${fo.fieldName}`,
+    )
+    if (!conn) return
+    emit('updateConnections', props.connections.filter((c) => c !== conn))
+    state.mode = 'dragConnection'
+    state.connectFrom = { nodeId: conn.from.node, output: conn.from.output }
+    state.connectFromField = null
+  } else {
+    // Reverse drag from an unconnected socket: the wire is finished by
+    // dropping it on a matching output port.
+    state.mode = 'dragConnection'
+    state.connectFrom = null
+    state.connectFromField = { nodeId: fo.nodeId, fieldName: fo.fieldName, socketType: fo.socketType }
+  }
   emit('gestureBegin')
   _attachGlobalListeners()
   render()
@@ -347,6 +359,8 @@ const mouseState = ref<{
   dragNodeId: string | null
   dragNodeOrigins: Record<string, { x: number; y: number }> | null
   connectFrom: { nodeId: string; output: string } | null
+  /** Set when the drag started on a field socket (wire ends on an output port). */
+  connectFromField: { nodeId: string; fieldName: string; socketType: string } | null
   connectToPort: { nodeId: string; input: string } | null
   resizeNodeId: string | null
   resizeEdge: 'e' | 's' | null
@@ -361,6 +375,7 @@ const mouseState = ref<{
   dragNodeId: null,
   dragNodeOrigins: null,
   connectFrom: null,
+  connectFromField: null,
   connectToPort: null,
   resizeNodeId: null,
   resizeEdge: null,
@@ -610,6 +625,17 @@ function render() {
         const fromPos = getOutputPortPos(fromNode, outIdx)
         const mouseWorld = screenToWorld(mouseState.value.lastX, mouseState.value.lastY)
         drawBezier(ctx, fromPos.x, fromPos.y, mouseWorld.x, mouseWorld.y, '#888')
+      }
+    }
+  } else if (mouseState.value.connectFromField && mouseState.value.mode === 'dragConnection') {
+    // Reverse drag: line runs from the field socket to the mouse.
+    const cff = mouseState.value.connectFromField
+    const toNode = props.nodes.find((n) => n.id === cff.nodeId)
+    if (toNode) {
+      const socket = fieldSocketWorldPos(toNode, cff.fieldName)
+      if (socket) {
+        const mouseWorld = screenToWorld(mouseState.value.lastX, mouseState.value.lastY)
+        drawBezier(ctx, socket.x, socket.y, mouseWorld.x, mouseWorld.y, '#888')
       }
     }
   }
@@ -877,6 +903,7 @@ function onMouseDown(e: MouseEvent) {
     if (!portHit.isInput) {
       state.mode = 'dragConnection'
       state.connectFrom = { nodeId: portHit.nodeId, output: portHit.portName }
+      state.connectFromField = null
       emit('gestureBegin')
       _attachGlobalListeners()
       render()
@@ -892,6 +919,7 @@ function onMouseDown(e: MouseEvent) {
         emit('updateConnections', newConnections)
         state.mode = 'dragConnection'
         state.connectFrom = { nodeId: existing.from.node, output: existing.from.output }
+        state.connectFromField = null
         emit('gestureBegin')
         _attachGlobalListeners()
         render()
@@ -993,10 +1021,16 @@ function onMouseMove(e: MouseEvent) {
     camera.value.y += (m.y - state.lastY) / camera.value.zoom
     render()
   } else if (state.mode === 'dragConnection') {
-    // Highlight target port if hovering
+    // Highlight target port if hovering. A reverse drag (started on a field
+    // socket) targets output ports; a normal drag targets input ports.
     const world = screenToWorld(m.x, m.y)
     const portHit = hitTestPort(world.x, world.y)
-    if (portHit && portHit.isInput) {
+    if (state.connectFromField) {
+      state.connectToPort =
+        portHit && !portHit.isInput
+          ? { nodeId: portHit.nodeId, input: portHit.portName }
+          : null
+    } else if (portHit && portHit.isInput) {
       state.connectToPort = { nodeId: portHit.nodeId, input: portHit.portName }
     } else {
       state.connectToPort = null
@@ -1027,7 +1061,36 @@ function onMouseUp(e: MouseEvent) {
 
   const m = getMousePos(e)
 
-  if (state.mode === 'dragConnection' && state.connectFrom && !state.connectToPort) {
+  if (state.mode === 'dragConnection' && state.connectFromField && state.connectToPort) {
+    // Reverse drop: finished the wire on an output port -> connect it to the
+    // field socket the drag started from. Types compare as effective types
+    // (a Switch `result` is float/int/bool/string/color per its config).
+    const cff = state.connectFromField
+    const outNode = props.nodes.find((n) => n.id === state.connectToPort!.nodeId)
+    const outPort = outNode
+      ? getNodeMeta(outNode.type)?.outputs.find((p) => p.name === state.connectToPort!.input)
+      : undefined
+    if (outNode && outPort && outNode.id !== cff.nodeId) {
+      const outT = effectivePortType(outNode.type, outNode.data, outPort.name, outPort.type)
+      if (outT === cff.socketType) {
+        const fieldInput = `field:${cff.fieldName}`
+        const existing = props.connections.find(
+          (c) => c.to.node === cff.nodeId && c.to.input === fieldInput,
+        )
+        const newConns = existing
+          ? props.connections.filter((c) => c !== existing)
+          : [...props.connections]
+        newConns.push({
+          id: `c_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          from: { node: outNode.id, output: outPort.name },
+          to: { node: cff.nodeId, input: fieldInput },
+        })
+        emit('updateConnections', newConns)
+      } else {
+        flashBlockedPort(state.connectToPort.nodeId, state.connectToPort.input)
+      }
+    }
+  } else if (state.mode === 'dragConnection' && state.connectFrom && !state.connectToPort) {
     // Dropped on a field value socket -> connect the field, hide its input.
     const socketHitR = Math.max(6, 6 * camera.value.zoom)
     const fo = fieldOverlays.value.find(
@@ -1038,7 +1101,10 @@ function onMouseUp(e: MouseEvent) {
       const srcPort = srcNode
         ? getNodeMeta(srcNode.type)?.outputs.find((p) => p.name === state.connectFrom!.output)
         : undefined
-      if (srcPort && srcPort.type === fo.socketType) {
+      const srcT = srcNode && srcPort
+        ? effectivePortType(srcNode.type, srcNode.data, srcPort.name, srcPort.type)
+        : null
+      if (srcPort && srcT === fo.socketType) {
         const existing = props.connections.find(
           (c) => c.to.node === fo.nodeId && c.to.input === `field:${fo.fieldName}`,
         )
@@ -1142,6 +1208,7 @@ function onMouseUp(e: MouseEvent) {
   state.dragNodeId = null
   state.dragNodeOrigins = null
   state.connectFrom = null
+  state.connectFromField = null
   state.connectToPort = null
   state.resizeNodeId = null
   state.resizeEdge = null
@@ -1327,6 +1394,17 @@ watch(() => [props.nodes, props.connections, props.selectedNodeIds], render, { d
   border: 2px solid #555;
   border-radius: 50%;
   box-sizing: border-box;
+  cursor: pointer;
+}
+
+/* Transparent grab zone over the socket column: the 8 px socket alone is easy
+   to miss, and a miss falls through to the canvas (selection box). */
+.field-socket-hit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 18px;
   cursor: pointer;
 }
 
