@@ -1,6 +1,7 @@
 """Shared pytest fixtures."""
 
 import os
+import tempfile
 
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 # Must be set before the app/settings are created: get_settings() is lru_cache'd
@@ -9,6 +10,8 @@ TEST_ADMIN_PASSWORD = "test-admin-pass-123"
 os.environ["ADMIN_PASSWORD"] = TEST_ADMIN_PASSWORD
 # Empty broker URL disables the lifespan auto-connect in tests (no broker here).
 os.environ["Z2M_MQTT_SERVER"] = ""
+# Keep the generated API-key encryption key out of the working directory.
+os.environ["SECRET_KEY_FILE"] = os.path.join(tempfile.gettempdir(), "zighub_test_secret.key")
 
 import asyncio
 

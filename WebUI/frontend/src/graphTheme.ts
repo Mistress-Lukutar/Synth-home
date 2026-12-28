@@ -16,6 +16,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
   flow: '#aa88ff',
   math: '#ff77aa',
   custom: '#ffdd55',
+  network: '#5588ff',
 }
 
 /** Data type -> port ring / edge color. Each type is unique. */

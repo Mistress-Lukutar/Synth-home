@@ -1,5 +1,6 @@
 """Routers package."""
 
+from app.routers.api_keys import router as api_keys
 from app.routers.auth import router as auth
 from app.routers.connection import router as connection
 from app.routers.custom_widgets import router as custom_widgets
@@ -13,6 +14,7 @@ from app.routers.panels import router as panels
 from app.routers.settings import router as settings
 
 __all__ = [
+    "api_keys",
     "auth",
     "connection",
     "custom_widgets",

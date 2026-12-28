@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     admin_password: str | None = None
     # Directory with installed custom widget packages (relative to the app cwd).
     widgets_dir: str = "custom_widgets"
+    # File holding the Fernet key that encrypts API key values at rest.
+    # Generated on first use; keep it off-version-control and out of backups
+    # that travel with the database.
+    secret_key_file: str = "secret.key"
 
 
 @lru_cache

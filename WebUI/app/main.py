@@ -19,6 +19,7 @@ from app.middleware.logging import StructuredLoggingMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.routers import (
+    api_keys,
     auth,
     connection,
     custom_widgets,
@@ -159,6 +160,12 @@ def create_app() -> FastAPI:
         app.state.custom_widget_store = widget_store
         sync_custom_widgets(widget_store.scan(), node_registry)
 
+        # Encrypted API keys: warm the plaintext cache used by network
+        # commands for ${NAME} placeholder substitution.
+        from app.services.api_key_store import api_key_store
+
+        await api_key_store.load_all()
+
         # Panel state + graph executor
         from app.services.graph_executor import GraphExecutor
         from app.services.panel_state_service import PanelStateService
@@ -216,9 +223,7 @@ def create_app() -> FastAPI:
                 logger.info("auto_connect_successful", port=port_to_connect)
                 # Re-apply the persisted availability timeout (Z2M may have
                 # restarted since; the hot apply needs no restart here).
-                await hub_service.set_availability_timeout(
-                    await read_availability_timeout()
-                )
+                await hub_service.set_availability_timeout(await read_availability_timeout())
             except Exception as e:  # noqa: BLE001 — best-effort auto-connect
                 logger.warning("auto_connect_failed", error=str(e))
 
@@ -253,6 +258,7 @@ def create_app() -> FastAPI:
     # Auth router: /api/auth/login is exempt; its other routes use
     # require_auth per-route. All other routers require a bearer token.
     app.include_router(auth)
+    app.include_router(api_keys, dependencies=[Depends(require_auth)])
     app.include_router(connection, dependencies=[Depends(require_auth)])
     app.include_router(devices, dependencies=[Depends(require_auth)])
     app.include_router(network, dependencies=[Depends(require_auth)])

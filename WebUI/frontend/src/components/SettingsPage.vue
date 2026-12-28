@@ -135,6 +135,82 @@
               <p v-else class="setting-hint">No custom widgets installed.</p>
             </div>
 
+            <!-- API / Keys -->
+            <div v-if="inCat(cat, 'api-keys')" id="set-api-keys" class="setting-block">
+              <div class="setting-label">API Keys</div>
+              <div class="setting-hint">
+                Secrets for network commands. Reference a key inside a curl-like
+                command as <code>${NAME}</code> — values are stored
+                encrypted and never displayed again.
+              </div>
+              <div v-if="apiKeys.length" class="widget-list">
+                <div v-for="k in apiKeys" :key="k.name" class="widget-row">
+                  <div class="widget-row-info">
+                    <span class="widget-row-name">{{ k.name }}</span>
+                    <span v-if="k.description" class="widget-row-desc">{{ k.description }}</span>
+                  </div>
+                  <div class="api-key-row-actions">
+                    <button class="btn btn-secondary btn-small" @click="startReplaceKey(k)">
+                      Replace value
+                    </button>
+                    <button class="btn btn-small btn-danger-ghost" :disabled="apiKeyBusy" @click="doDeleteApiKey(k)">
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <p v-else class="setting-hint">No API keys stored.</p>
+
+              <form v-if="apiKeyReplacing" class="pw-form" @submit.prevent="doReplaceKey">
+                <span class="setting-hint">New value for {{ apiKeyReplacing.name }}</span>
+                <input
+                  v-model="apiKeyReplaceValue"
+                  type="password"
+                  class="form-input narrow"
+                  placeholder="New secret value"
+                  autocomplete="new-password"
+                />
+                <div class="settings-actions">
+                  <button type="submit" class="btn btn-secondary btn-small" :disabled="apiKeyBusy || !apiKeyReplaceValue">
+                    {{ apiKeyBusy ? 'Saving…' : 'Save' }}
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-small" @click="apiKeyReplacing = null">
+                    Cancel
+                  </button>
+                </div>
+              </form>
+
+              <form class="pw-form" @submit.prevent="doCreateApiKey">
+                <input
+                  v-model="newApiKey.name"
+                  type="text"
+                  class="form-input narrow"
+                  placeholder="Name (e.g. TASMOTA_KEY)"
+                  spellcheck="false"
+                />
+                <input
+                  v-model="newApiKey.value"
+                  type="password"
+                  class="form-input narrow"
+                  placeholder="Secret value"
+                  autocomplete="new-password"
+                />
+                <input
+                  v-model="newApiKey.description"
+                  type="text"
+                  class="form-input narrow"
+                  placeholder="Description (optional)"
+                />
+                <div class="settings-actions">
+                  <button type="submit" class="btn btn-secondary btn-small" :disabled="apiKeyBusy">
+                    {{ apiKeyBusy ? 'Adding…' : 'Add key' }}
+                  </button>
+                </div>
+              </form>
+              <p v-if="apiKeyError" class="form-error">{{ apiKeyError }}</p>
+              <p v-if="apiKeySuccess" class="form-success">{{ apiKeySuccess }}</p>
+            </div>
+
             <!-- Security / Password -->
             <div v-if="inCat(cat, 'sec-password')" id="set-sec-password" class="setting-block">
               <div class="setting-label">Password</div>
@@ -249,6 +325,13 @@ const tree: TreeCat[] = [
     items: [
       { id: 'wdg-import', title: 'Import', haystack: 'widget import zip package' },
       { id: 'wdg-installed', title: 'Installed', haystack: 'widget installed remove delete' },
+    ],
+  },
+  {
+    id: 'api',
+    title: 'API',
+    items: [
+      { id: 'api-keys', title: 'API Keys', haystack: 'api keys secrets tokens http network commands encryption placeholders' },
     ],
   },
   {
@@ -531,6 +614,93 @@ async function doChangePassword() {
     pwLoading.value = false
   }
 }
+
+/* ---- API keys ---- */
+const apiKeys = ref<api.ApiKeyInfo[]>([])
+const apiKeyBusy = ref(false)
+const apiKeyError = ref('')
+const apiKeySuccess = ref('')
+const newApiKey = ref({ name: '', value: '', description: '' })
+const apiKeyReplacing = ref<api.ApiKeyInfo | null>(null)
+const apiKeyReplaceValue = ref('')
+
+function apiKeyFlash(msg: string) {
+  apiKeySuccess.value = msg
+  setTimeout(() => (apiKeySuccess.value = ''), 2000)
+}
+
+async function loadApiKeys() {
+  try {
+    apiKeys.value = await api.listApiKeys()
+  } catch (e: any) {
+    apiKeyError.value = 'Failed to load API keys: ' + (e.detail || e.message)
+  }
+}
+
+async function doCreateApiKey() {
+  apiKeyError.value = ''
+  const name = newApiKey.value.name.trim()
+  if (!name || !newApiKey.value.value) {
+    apiKeyError.value = 'Name and value are required'
+    return
+  }
+  apiKeyBusy.value = true
+  try {
+    await api.createApiKey({
+      name,
+      value: newApiKey.value.value,
+      description: newApiKey.value.description.trim() || null,
+    })
+    newApiKey.value = { name: '', value: '', description: '' }
+    apiKeyFlash(`Added "${name}"`)
+    await loadApiKeys()
+  } catch (e: any) {
+    apiKeyError.value = 'Add failed: ' + (e.detail || e.message)
+  } finally {
+    apiKeyBusy.value = false
+  }
+}
+
+async function doDeleteApiKey(k: api.ApiKeyInfo) {
+  if (!confirm(`Delete API key "${k.name}"?`)) return
+  apiKeyBusy.value = true
+  apiKeyError.value = ''
+  try {
+    await api.deleteApiKey(k.name)
+    apiKeyFlash(`Removed "${k.name}"`)
+    await loadApiKeys()
+  } catch (e: any) {
+    apiKeyError.value = 'Delete failed: ' + (e.detail || e.message)
+  } finally {
+    apiKeyBusy.value = false
+  }
+}
+
+function startReplaceKey(k: api.ApiKeyInfo) {
+  apiKeyReplacing.value = k
+  apiKeyReplaceValue.value = ''
+  apiKeyError.value = ''
+}
+
+async function doReplaceKey() {
+  const k = apiKeyReplacing.value
+  if (!k || !apiKeyReplaceValue.value) return
+  apiKeyBusy.value = true
+  apiKeyError.value = ''
+  try {
+    await api.updateApiKey(k.name, { value: apiKeyReplaceValue.value })
+    apiKeyReplacing.value = null
+    apiKeyReplaceValue.value = ''
+    apiKeyFlash(`Value replaced for "${k.name}"`)
+    await loadApiKeys()
+  } catch (e: any) {
+    apiKeyError.value = 'Replace failed: ' + (e.detail || e.message)
+  } finally {
+    apiKeyBusy.value = false
+  }
+}
+
+onMounted(loadApiKeys)
 </script>
 
 <style scoped>
@@ -719,6 +889,8 @@ async function doChangePassword() {
 }
 
 .pw-form { display: flex; flex-direction: column; gap: 10px; max-width: 480px; }
+
+.api-key-row-actions { display: flex; gap: 6px; flex-shrink: 0; }
 
 .log-level-row {
   display: flex;

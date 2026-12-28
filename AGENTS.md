@@ -138,6 +138,36 @@ mirrored into Zigbee2MQTT, which addresses groups by name.
   groupcast when the target is a group, unicast otherwise. Read/telemetry
   nodes stay device-only.
 
+## Network Commands and API Keys
+
+Local-network automation over HTTP, driven by graph triggers.
+
+- **Node `network_request`** (category `network`): input `trigger`; config
+  `command` (curl-like text) + `timeout_s` (default 10). Outputs:
+  `response` (body text, truncated at 64 Ki chars), `ok` (bool — HTTP 2xx),
+  `status_code` (int, 0 when the request never completed). Failures are
+  reported through `ok`/`response`, they never raise, so automations can
+  branch on them.
+- **Command syntax:** parsed in-process with `shlex` — no shell is involved.
+  Optional leading `curl`; supported flags: `-X/--request`, `-H/--header`,
+  `-d/--data` (+`--data-raw`/`--data-binary`, multiple values joined with
+  `&`), `-L/--location`, `-m/--max-time`, `-u/--user`, `-k/--insecure`;
+  `-s/-S` are ignored; any other flag is a command error. The command's
+  `-m` overrides `timeout_s`.
+- **API keys:** Settings → **API → API Keys**. Stored in the `api_keys`
+  table (migration `c41e8a7f52d9`), values **Fernet-encrypted at rest**;
+  the encryption key lives in `secret.key` (generated on first use, mode
+  0600, gitignored, path via `SECRET_KEY_FILE` setting). Commands reference
+  keys as `${NAME}` placeholders (names must match
+  `[A-Za-z_][A-Za-z0-9_]*`); substitution happens at execution time from
+  the in-memory cache (`app/services/api_key_store.py`, warmed at startup,
+  kept in sync by CRUD). The REST API (`/api/api_keys`) is write-only for
+  values — listings never include a secret. Logs record the command
+  template, never the resolved values.
+- **Dependencies:** `httpx` (requests) and `cryptography` (Fernet) are
+  runtime deps; the deploy script reinstalls the venv when `pyproject.toml`
+  changes.
+
 ## Telemetry Panels, Charts and Triggers
 
 Device telemetry (Lumi private cluster 0xFCC0 via Z2M plus standard metering

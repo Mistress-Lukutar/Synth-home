@@ -18,6 +18,9 @@ build/
 # Environment
 .env
 
+# Fernet key encrypting API key values at rest (generated at runtime)
+secret.key
+
 # Database
 zigbeehub.db
 *.db

@@ -720,6 +720,28 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
         ),
 
+        # --- Network -------------------------------------------------------
+        NodeTypeMeta(
+            type="network_request",
+            category="network",
+            label="HTTP Request",
+            description=(
+                "Run a curl-like command on trigger. ${NAME} placeholders are "
+                "replaced with the stored API keys (Settings → API Keys)."
+            ),
+            inputs=[
+                NodePortMeta(name="trigger", label="Trigger", type="trigger"),
+            ],
+            outputs=[
+                NodePortMeta(name="response", label="Response", type="string"),
+                NodePortMeta(name="ok", label="OK", type="bool"),
+                NodePortMeta(name="status_code", label="Status", type="int"),
+            ],
+            config_fields=[
+                NodeConfigField(name="command", label="Command", type="text", required=True, default=""),
+                NodeConfigField(name="timeout_s", label="Timeout (s)", type="number", default=10, min=1, max=120),
+            ],
+        ),
         # --- Triggers ------------------------------------------------------
         NodeTypeMeta(
             type="trigger_schedule",

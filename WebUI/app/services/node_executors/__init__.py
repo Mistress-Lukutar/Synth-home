@@ -10,6 +10,7 @@ from app.services.node_executors.device import *
 from app.services.node_executors.log import *
 from app.services.node_executors.logic import *
 from app.services.node_executors.math import *
+from app.services.node_executors.network import *
 from app.services.node_executors.panel import *
 from app.services.node_executors.primitive import *
 from app.services.node_executors.trigger import *

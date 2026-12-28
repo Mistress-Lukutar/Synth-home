@@ -142,6 +142,20 @@ export const readAttrBatch = (items: { ieee: string; endpoint?: number; cluster:
   })
 export const permitJoin = (duration: number) => api<any>('/api/network/permit-join', { method: 'POST', body: JSON.stringify({ duration }) })
 
+// API keys (encrypted secrets for network commands; values are write-only)
+export interface ApiKeyInfo {
+  name: string
+  description?: string | null
+  updated_at?: string | null
+}
+export const listApiKeys = () => api<ApiKeyInfo[]>('/api/api_keys')
+export const createApiKey = (p: { name: string; value: string; description?: string | null }) =>
+  api<ApiKeyInfo>('/api/api_keys', { method: 'POST', body: JSON.stringify(p) })
+export const updateApiKey = (name: string, p: { value?: string; description?: string | null }) =>
+  api<ApiKeyInfo>(`/api/api_keys/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(p) })
+export const deleteApiKey = (name: string) =>
+  api<{ success: boolean }>(`/api/api_keys/${encodeURIComponent(name)}`, { method: 'DELETE' })
+
 // Panels
 export const listPanels = () => api<any[]>('/api/panels')
 export const createPanel = (payload: any) => api<any>('/api/panels', { method: 'POST', body: JSON.stringify(payload) })
