@@ -265,7 +265,7 @@ const fieldOverlays = computed<FieldOverlay[]>(() => {
       const field = meta.config_fields[i]
       const fy = configStartY + i * CONFIG_FIELD_HEIGHT
       const screen = worldToScreen(node.pos.x + CONFIG_FIELD_PADDING, fy)
-      const width = (NODE_WIDTH - CONFIG_FIELD_PADDING * 2) * camera.value.zoom
+      const width = (getNodeWidth(node) - CONFIG_FIELD_PADDING * 2) * camera.value.zoom
       // Slightly shorter than the row pitch so consecutive fields keep a gap.
       const height = (CONFIG_FIELD_HEIGHT - 4) * camera.value.zoom
       let value = node.data?.[field.name]
@@ -339,7 +339,7 @@ function commitField(fo: FieldOverlay, e: Event) {
 
 // Mouse interaction state
 const mouseState = ref<{
-  mode: 'idle' | 'dragNode' | 'panCamera' | 'dragConnection' | 'selectBox'
+  mode: 'idle' | 'dragNode' | 'panCamera' | 'dragConnection' | 'selectBox' | 'resizeNode'
   startX: number
   startY: number
   lastX: number
@@ -348,6 +348,10 @@ const mouseState = ref<{
   dragNodeOrigins: Record<string, { x: number; y: number }> | null
   connectFrom: { nodeId: string; output: string } | null
   connectToPort: { nodeId: string; input: string } | null
+  resizeNodeId: string | null
+  resizeEdge: 'e' | 's' | null
+  resizeStartW: number
+  resizeStartH: number
 }>({
   mode: 'idle',
   startX: 0,
@@ -358,6 +362,10 @@ const mouseState = ref<{
   dragNodeOrigins: null,
   connectFrom: null,
   connectToPort: null,
+  resizeNodeId: null,
+  resizeEdge: null,
+  resizeStartW: 0,
+  resizeStartH: 0,
 })
 
 // Node dimensions
@@ -368,6 +376,10 @@ const PORT_RADIUS = 6
 const NODE_PADDING = 8
 const CONFIG_FIELD_HEIGHT = 22
 const CONFIG_FIELD_PADDING = 6
+const MIN_NODE_WIDTH = 120
+const MAX_NODE_SIZE = 800
+/** Grab tolerance (world px) around the right/bottom edges of a selected node. */
+const RESIZE_EDGE_TOLERANCE = 6
 
 function getNodeMeta(type: string): NodeTypeMeta | undefined {
   for (const cat of Object.values(props.registry)) {
@@ -376,7 +388,13 @@ function getNodeMeta(type: string): NodeTypeMeta | undefined {
   }
 }
 
-function getNodeHeight(node: CanvasNode): number {
+/** User-resized width (data.size.w), clamped; falls back to the default. */
+function getNodeWidth(node: CanvasNode): number {
+  const w = node.data?.size?.w ?? NODE_WIDTH
+  return Math.max(MIN_NODE_WIDTH, Math.min(MAX_NODE_SIZE, Math.round(w)))
+}
+
+function getNodeNaturalHeight(node: CanvasNode): number {
   const meta = getNodeMeta(node.type)
   const inputCount = meta?.inputs?.length || 0
   const outputCount = meta?.outputs?.length || 0
@@ -384,6 +402,13 @@ function getNodeHeight(node: CanvasNode): number {
   const configCount = meta?.config_fields?.length || 0
   const configHeight = configCount > 0 ? configCount * CONFIG_FIELD_HEIGHT + NODE_PADDING : 0
   return HEADER_HEIGHT + bodyHeight + configHeight
+}
+
+/** Effective height: never below the natural content height (ports must fit). */
+function getNodeHeight(node: CanvasNode): number {
+  const natural = getNodeNaturalHeight(node)
+  const stored = node.data?.size?.h ?? 0
+  return Math.max(natural, Math.min(MAX_NODE_SIZE, Math.round(stored)))
 }
 
 const getCategoryColor = categoryColor
@@ -437,7 +462,7 @@ function getInputPortPos(node: CanvasNode, portIndex: number): { x: number; y: n
 
 function getOutputPortPos(node: CanvasNode, portIndex: number): { x: number; y: number } {
   return {
-    x: node.pos.x + NODE_WIDTH,
+    x: node.pos.x + getNodeWidth(node),
     y: node.pos.y + HEADER_HEIGHT + NODE_PADDING + portIndex * PORT_HEIGHT + PORT_HEIGHT / 2,
   }
 }
@@ -452,7 +477,7 @@ function hitTestPort(
     if (!meta) continue
     const h = getNodeHeight(node)
     // Quick bounds reject
-    if (worldX < node.pos.x - PORT_RADIUS || worldX > node.pos.x + NODE_WIDTH + PORT_RADIUS) continue
+    if (worldX < node.pos.x - PORT_RADIUS || worldX > node.pos.x + getNodeWidth(node) + PORT_RADIUS) continue
     if (worldY < node.pos.y || worldY > node.pos.y + h) continue
 
     // Check inputs
@@ -484,11 +509,37 @@ function hitTestNode(worldX: number, worldY: number): CanvasNode | null {
     const h = getNodeHeight(node)
     if (
       worldX >= node.pos.x &&
-      worldX <= node.pos.x + NODE_WIDTH &&
+      worldX <= node.pos.x + getNodeWidth(node) &&
       worldY >= node.pos.y &&
       worldY <= node.pos.y + h
     ) {
       return node
+    }
+  }
+  return null
+}
+
+/** Resize handle on the right ('e') or bottom ('s') edge of a selected node. */
+function hitTestResizeEdge(
+  worldX: number,
+  worldY: number,
+): { nodeId: string; edge: 'e' | 's' } | null {
+  const selected = props.selectedNodeIds || []
+  for (let i = props.nodes.length - 1; i >= 0; i--) {
+    const node = props.nodes[i]
+    if (!selected.includes(node.id)) continue
+    const w = getNodeWidth(node)
+    const h = getNodeHeight(node)
+    const t = RESIZE_EDGE_TOLERANCE
+    const nearRight =
+      worldX >= node.pos.x + w - t && worldX <= node.pos.x + w + t
+    const nearBottom =
+      worldY >= node.pos.y + h - t && worldY <= node.pos.y + h + t
+    if (nearRight && worldY >= node.pos.y - t && worldY <= node.pos.y + h + t) {
+      return { nodeId: node.id, edge: 'e' }
+    }
+    if (nearBottom && worldX >= node.pos.x - t && worldX <= node.pos.x + w + t) {
+      return { nodeId: node.id, edge: 's' }
     }
   }
   return null
@@ -510,7 +561,7 @@ function hitTestConfigField(
     const fy = configStartY + i * CONFIG_FIELD_HEIGHT
     if (
       worldX >= node.pos.x + CONFIG_FIELD_PADDING &&
-      worldX <= node.pos.x + NODE_WIDTH - CONFIG_FIELD_PADDING &&
+      worldX <= node.pos.x + getNodeWidth(node) - CONFIG_FIELD_PADDING &&
       worldY >= fy &&
       worldY <= fy + CONFIG_FIELD_HEIGHT
     ) {
@@ -656,6 +707,7 @@ function drawNodes(ctx: CanvasRenderingContext2D) {
     const meta = getNodeMeta(node.type)
     if (!meta) continue
 
+    const w = getNodeWidth(node)
     const h = getNodeHeight(node)
     const isSelected = props.selectedNodeIds?.includes(node.id) ?? false
 
@@ -668,7 +720,7 @@ function drawNodes(ctx: CanvasRenderingContext2D) {
     // Body
     ctx.fillStyle = '#222'
     ctx.beginPath()
-    roundRect(ctx, node.pos.x, node.pos.y, NODE_WIDTH, h, 6)
+    roundRect(ctx, node.pos.x, node.pos.y, w, h, 6)
     ctx.fill()
 
     ctx.shadowColor = 'transparent'
@@ -678,14 +730,14 @@ function drawNodes(ctx: CanvasRenderingContext2D) {
     ctx.strokeStyle = isSelected ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.08)'
     ctx.lineWidth = isSelected ? 2 : 1
     ctx.beginPath()
-    roundRect(ctx, node.pos.x, node.pos.y, NODE_WIDTH, h, 6)
+    roundRect(ctx, node.pos.x, node.pos.y, w, h, 6)
     ctx.stroke()
 
     // Header
     const catColor = getCategoryColor(meta.category)
     ctx.fillStyle = catColor + '20' // 12% opacity
     ctx.beginPath()
-    roundRect(ctx, node.pos.x + 1, node.pos.y + 1, NODE_WIDTH - 2, HEADER_HEIGHT - 1, [6, 6, 0, 0])
+    roundRect(ctx, node.pos.x + 1, node.pos.y + 1, w - 2, HEADER_HEIGHT - 1, [6, 6, 0, 0])
     ctx.fill()
 
     // Header line
@@ -693,15 +745,20 @@ function drawNodes(ctx: CanvasRenderingContext2D) {
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(node.pos.x, node.pos.y + HEADER_HEIGHT)
-    ctx.lineTo(node.pos.x + NODE_WIDTH, node.pos.y + HEADER_HEIGHT)
+    ctx.lineTo(node.pos.x + w, node.pos.y + HEADER_HEIGHT)
     ctx.stroke()
 
-    // Title
+    // Title (clipped to the node body so narrow nodes don't overflow)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(node.pos.x, node.pos.y, w, HEADER_HEIGHT)
+    ctx.clip()
     ctx.fillStyle = '#eee'
     ctx.font = '600 12px sans-serif'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(meta.label, node.pos.x + 10, node.pos.y + HEADER_HEIGHT / 2)
+    ctx.restore()
 
     // Inputs
     for (let i = 0; i < meta.inputs.length; i++) {
@@ -731,6 +788,19 @@ function drawNodes(ctx: CanvasRenderingContext2D) {
       ctx.fillText(port.label, p.x - 10, p.y)
     }
 
+    // Resize grips on the corners of a selected node (drag right/bottom edge).
+    if (isSelected) {
+      ctx.fillStyle = '#00ff88'
+      const g = 3
+      for (const [gx, gy] of [
+        [node.pos.x, node.pos.y],
+        [node.pos.x + w, node.pos.y],
+        [node.pos.x, node.pos.y + h],
+        [node.pos.x + w, node.pos.y + h],
+      ] as const) {
+        ctx.fillRect(gx - g, gy - g, g * 2, g * 2)
+      }
+    }
   }
 }
 
@@ -830,6 +900,23 @@ function onMouseDown(e: MouseEvent) {
     }
   }
 
+  // Selected node edge: start resizing (ports keep priority, see above).
+  const resizeHit = hitTestResizeEdge(world.x, world.y)
+  if (resizeHit) {
+    const node = props.nodes.find((n) => n.id === resizeHit.nodeId)
+    if (node) {
+      state.mode = 'resizeNode'
+      state.resizeNodeId = node.id
+      state.resizeEdge = resizeHit.edge
+      state.resizeStartW = getNodeWidth(node)
+      state.resizeStartH = getNodeHeight(node)
+      emit('gestureBegin')
+      _attachGlobalListeners()
+      render()
+      return
+    }
+  }
+
   // Check node body (config fields are DOM inputs layered on top, so the
   // canvas only handles header/port/body drags and selection here).
   const nodeHit = hitTestNode(world.x, world.y)
@@ -887,6 +974,20 @@ function onMouseMove(e: MouseEvent) {
       return n
     })
     emit('updateNodes', newNodes)
+  } else if (state.mode === 'resizeNode' && state.resizeNodeId) {
+    const dx = (m.x - state.startX) / camera.value.zoom
+    const dy = (m.y - state.startY) / camera.value.zoom
+    const newNodes = props.nodes.map((n) => {
+      if (n.id !== state.resizeNodeId) return n
+      let w = state.resizeStartW
+      let h = state.resizeStartH
+      if (state.resizeEdge === 'e') w += dx
+      if (state.resizeEdge === 's') h += dy
+      w = Math.max(MIN_NODE_WIDTH, Math.min(MAX_NODE_SIZE, Math.round(w)))
+      h = Math.max(getNodeNaturalHeight(n), Math.min(MAX_NODE_SIZE, Math.round(h)))
+      return { ...n, data: { ...n.data, size: { w, h } } }
+    })
+    emit('updateNodes', newNodes)
   } else if (state.mode === 'panCamera') {
     camera.value.x += (m.x - state.lastX) / camera.value.zoom
     camera.value.y += (m.y - state.lastY) / camera.value.zoom
@@ -903,6 +1004,17 @@ function onMouseMove(e: MouseEvent) {
     render()
   } else if (state.mode === 'selectBox') {
     render()
+  } else if (state.mode === 'idle') {
+    // Cursor feedback for the resize edges of selected nodes.
+    const world = screenToWorld(m.x, m.y)
+    const hit = hitTestResizeEdge(world.x, world.y)
+    if (canvasRef.value) {
+      canvasRef.value.style.cursor = hit
+        ? hit.edge === 'e'
+          ? 'ew-resize'
+          : 'ns-resize'
+        : ''
+    }
   }
 
   state.lastX = m.x
@@ -988,6 +1100,16 @@ function onMouseUp(e: MouseEvent) {
       return n
     })
     emit('updateNodes', newNodes)
+  } else if (state.mode === 'resizeNode' && state.resizeNodeId) {
+    // Snap the resized node to the 10 px grid, like node moves.
+    const id = state.resizeNodeId
+    const newNodes = props.nodes.map((n) => {
+      if (n.id !== id || !n.data?.size) return n
+      const w = Math.max(MIN_NODE_WIDTH, Math.round(n.data.size.w / 10) * 10)
+      const h = Math.max(getNodeNaturalHeight(n), Math.round(n.data.size.h / 10) * 10)
+      return { ...n, data: { ...n.data, size: { w, h } } }
+    })
+    emit('updateNodes', newNodes)
   } else if (state.mode === 'selectBox') {
     const startWorld = screenToWorld(state.startX, state.startY)
     const endWorld = screenToWorld(m.x, m.y)
@@ -998,7 +1120,7 @@ function onMouseUp(e: MouseEvent) {
     const boxSelected = props.nodes
       .filter((n) => {
         const h = getNodeHeight(n)
-        return n.pos.x + NODE_WIDTH >= minX && n.pos.x <= maxX && n.pos.y + h >= minY && n.pos.y <= maxY
+        return n.pos.x + getNodeWidth(n) >= minX && n.pos.x <= maxX && n.pos.y + h >= minY && n.pos.y <= maxY
       })
       .map((n) => n.id)
     if (boxSelected.length > 0) {
@@ -1021,6 +1143,8 @@ function onMouseUp(e: MouseEvent) {
   state.dragNodeOrigins = null
   state.connectFrom = null
   state.connectToPort = null
+  state.resizeNodeId = null
+  state.resizeEdge = null
   render()
 }
 
