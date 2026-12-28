@@ -153,6 +153,43 @@
               </form>
             </div>
 
+            <!-- Logs / Log levels -->
+            <div v-if="inCat(cat, 'log-levels')" id="set-log-levels" class="setting-block">
+              <div class="setting-label">Log levels</div>
+              <div class="setting-hint">
+                Runtime verbosity of the system loggers. “Inherit” follows the root
+                level; nodes without an explicit log_level use the node default.
+              </div>
+              <div class="log-level-row">
+                <span class="log-level-name">Root</span>
+                <select v-model="logSettings.root_level" class="form-input narrow">
+                  <option v-for="lv in ROOT_LEVELS" :key="lv" :value="lv">{{ lv }}</option>
+                </select>
+              </div>
+              <div class="log-level-row">
+                <span class="log-level-name">Node default</span>
+                <select v-model="logSettings.node_default_level" class="form-input narrow">
+                  <option value="info">info</option>
+                  <option value="warning">warning</option>
+                </select>
+              </div>
+              <div v-for="lg in LOGGER_OPTIONS" :key="lg.name" class="log-level-row">
+                <span class="log-level-name">{{ lg.label }}</span>
+                <select
+                  v-model="logSettings.logger_levels[lg.name]"
+                  class="form-input narrow"
+                >
+                  <option value="inherit">Inherit</option>
+                  <option v-for="lv in ROOT_LEVELS" :key="lv" :value="lv">{{ lv }}</option>
+                </select>
+              </div>
+              <div class="settings-actions">
+                <button class="btn btn-secondary btn-small" @click="saveLogSettings">Save</button>
+                <span v-if="settingsError" class="form-error">{{ settingsError }}</span>
+                <span v-if="settingsSaved" class="form-success">Saved</span>
+              </div>
+            </div>
+
             <!-- Logs -->
             <div v-if="inCat(cat, 'log-events')" id="set-log-events" class="setting-block">
               <div class="setting-label">Application log</div>
@@ -219,7 +256,14 @@ const tree: TreeCat[] = [
     title: 'Security',
     items: [{ id: 'sec-password', title: 'Password', haystack: 'password change account security' }],
   },
-  { id: 'logs', title: 'Logs', items: [{ id: 'log-events', title: 'Application log', haystack: 'application log backend journal' }] },
+  {
+    id: 'logs',
+    title: 'Logs',
+    items: [
+      { id: 'log-levels', title: 'Log levels', haystack: 'log levels system root logger verbosity' },
+      { id: 'log-events', title: 'Application log', haystack: 'application log backend journal' },
+    ],
+  },
 ]
 
 const query = ref('')
@@ -341,6 +385,55 @@ async function saveTransition() {
   }
 }
 
+/* ---- Log level settings ---- */
+const ROOT_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR']
+const LOGGER_OPTIONS = [
+  { name: 'app.middleware.logging', label: 'HTTP requests' },
+  { name: 'apscheduler.executors.default', label: 'Scheduler ticks' },
+  { name: 'apscheduler.scheduler', label: 'Scheduler jobs' },
+  { name: 'app.services.hub_service', label: 'Hub traffic' },
+  { name: 'app.services.device_state_manager', label: 'Device state' },
+]
+
+const logSettings = ref<api.LogSettings>({
+  root_level: 'INFO',
+  node_default_level: 'warning',
+  logger_levels: {},
+})
+
+function normalizeLogSettings(ls: api.LogSettings) {
+  const levels: Record<string, string> = {}
+  for (const lg of LOGGER_OPTIONS) levels[lg.name] = ls.logger_levels?.[lg.name] || 'inherit'
+  logSettings.value = {
+    root_level: ls.root_level || 'INFO',
+    node_default_level: ls.node_default_level || 'warning',
+    logger_levels: levels,
+  }
+}
+
+async function loadLogSettings() {
+  try {
+    const s = await api.getSettings()
+    normalizeLogSettings(s.log_settings)
+  } catch (e: any) {
+    settingsError.value = 'Failed to load settings: ' + (e.detail || e.message)
+  }
+}
+
+async function saveLogSettings() {
+  settingsError.value = ''
+  settingsSaved.value = false
+  try {
+    const s = await api.saveSettings({ log_settings: logSettings.value })
+    normalizeLogSettings(s.log_settings)
+    settingsSaved.value = true
+    setTimeout(() => (settingsSaved.value = false), 2000)
+  } catch (e: any) {
+    settingsError.value = 'Failed to save settings: ' + (e.detail || e.message)
+  }
+}
+
+onMounted(loadLogSettings)
 onMounted(loadTransition)
 
 /* ---- Custom widgets ---- */
@@ -624,6 +717,14 @@ async function doChangePassword() {
 }
 
 .pw-form { display: flex; flex-direction: column; gap: 10px; max-width: 480px; }
+
+.log-level-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.log-level-name { color: #888; font-size: 0.8rem; min-width: 130px; }
 
 @media (max-width: 768px) {
   .settings-body { flex-direction: column; }

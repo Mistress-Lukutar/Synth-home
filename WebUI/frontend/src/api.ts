@@ -113,9 +113,15 @@ export interface LogRecord {
 export const getLogs = (limit = 500) =>
   api<{ success: boolean; logs: LogRecord[] }>(`/api/logs?limit=${limit}`)
 
+export interface LogSettings {
+  root_level: string
+  node_default_level: string
+  logger_levels: Record<string, string>
+}
 export interface WebUiSettings {
   transition_seconds: number
   availability_timeout_min: number
+  log_settings: LogSettings
 }
 export const getSettings = () => api<WebUiSettings>('/api/settings')
 export const saveSettings = (s: Partial<WebUiSettings>) =>

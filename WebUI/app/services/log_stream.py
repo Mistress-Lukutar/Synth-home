@@ -28,6 +28,18 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 DEFAULT_NODE_LOG_LEVEL = "warning"
 _LEVEL_RANK = {"info": logging.INFO, "warning": logging.WARNING, "error": logging.ERROR}
 
+# Mutable via the persisted "log_settings" system setting (Settings page).
+_default_node_level = DEFAULT_NODE_LOG_LEVEL
+
+
+def set_default_node_level(level: str) -> None:
+    global _default_node_level
+    _default_node_level = level
+
+
+def get_default_node_level() -> str:
+    return _default_node_level
+
 # Job ids created by PanelTriggerService: panel_trigger_<panel>_<node_id>
 _APS_JOB_ID_RE = re.compile(r"panel_trigger_\d+_(n_[0-9]+_[0-9]+)")
 
@@ -52,7 +64,7 @@ def set_node_log_level(node_id: str, level: str) -> None:
 
 
 def get_node_log_level(node_id: str) -> str:
-    return _node_log_levels.get(node_id, DEFAULT_NODE_LOG_LEVEL)
+    return _node_log_levels.get(node_id, _default_node_level)
 
 
 class NodeLogLevelFilter(logging.Filter):

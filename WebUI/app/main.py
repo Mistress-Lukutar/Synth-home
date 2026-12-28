@@ -132,9 +132,17 @@ def create_app() -> FastAPI:
         hub_service.set_group_name_resolver(app.state.group_manager.get_group_name)
 
         # Apply the persisted transition default to the Z2M client.
-        from app.routers.settings import read_availability_timeout, read_transition
+        from app.routers.settings import (
+            apply_log_settings,
+            read_availability_timeout,
+            read_log_settings,
+            read_transition,
+        )
 
         z2m_client.set_transition_seconds(await read_transition())
+
+        # Re-apply persisted log verbosity (root level, node default, per-logger).
+        apply_log_settings(await read_log_settings())
 
         # Node registry (populated once at startup)
         from app.services.node_registry import create_node_registry

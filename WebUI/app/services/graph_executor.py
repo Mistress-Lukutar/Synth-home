@@ -16,7 +16,7 @@ from app.services.device_state_manager import DeviceStateManager
 from app.services.event_bus import EventBus
 from app.services.hub_service import HubService
 from app.services.log_stream import (
-    DEFAULT_NODE_LOG_LEVEL,
+    get_default_node_level,
     reset_current_node_level,
     set_current_node_level,
 )
@@ -101,7 +101,7 @@ class GraphExecutor:
         trigger_node = next((n for n in nodes if n.id == triggered_node_id), None)
         level_token = None
         if trigger_node is not None:
-            level = (trigger_node.data or {}).get("log_level") or DEFAULT_NODE_LOG_LEVEL
+            level = (trigger_node.data or {}).get("log_level") or get_default_node_level()
             level_token = set_current_node_level(level)
 
         try:
