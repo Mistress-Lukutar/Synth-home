@@ -267,8 +267,8 @@ async function save() {
   try {
     await api.renameDevice(props.device.ieee, newName)
     await store.refreshDevices()
-  } catch (e: any) {
-    store.logEvent('Rename failed: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -276,10 +276,9 @@ async function remove() {
   if (!confirm(`Delete device ${displayName.value}?`)) return
   try {
     await api.deleteDevice(props.device.ieee)
-    store.logEvent(`Device ${displayName.value} deleted`)
     await store.refreshDevices()
-  } catch (e: any) {
-    store.logEvent('Delete failed: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -420,8 +419,8 @@ async function sendAndTrack(action: string, epId: number, params?: object) {
       endpoint: epId,
       action,
     })
-  } catch (e: any) {
-    store.logEvent(`Command ${action} error: ` + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -452,8 +451,8 @@ async function setColorHs(epId: number, hue: number, sat: number) {
       endpoint: epId,
       action: 'color',
     })
-  } catch (e: any) {
-    store.logEvent('color error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -466,8 +465,8 @@ async function setCt(epId: number, ct: number) {
       endpoint: epId,
       action: 'color_ct',
     })
-  } catch (e: any) {
-    store.logEvent('color_ct error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 </script>

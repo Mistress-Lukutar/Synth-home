@@ -25,6 +25,7 @@ from app.routers import (
     devices,
     graphs,
     groups,
+    logs,
     network,
     node_registry,
     panels,
@@ -33,6 +34,7 @@ from app.routers import (
 from app.services import z2m_client
 from app.scheduler_engine import get_scheduler, start_scheduler, stop_scheduler
 from app.services import sse_manager
+from app.services.log_stream import install_capture_handler, log_stream, pump_to_sse
 from app.services.auth_service import LoginThrottle
 from app.services.device_state_manager import DeviceStateManager
 from app.services.event_bus import EventBus
@@ -63,6 +65,9 @@ def configure_logging(log_level: str) -> None:
     import logging
 
     logging.basicConfig(level=getattr(logging, log_level.upper()))
+    # Mirror every record into the in-memory log stream (Settings page log
+    # panel). Idempotent: configure_logging runs in both main() and the app.
+    install_capture_handler()
 
 
 def _sse_bridge(event_type: str, payload: dict) -> None:
@@ -183,6 +188,10 @@ def create_app() -> FastAPI:
         # Scheduler
         start_scheduler()
 
+        # Log panel: live fan-out of captured log records to SSE clients.
+        log_stream.bind_loop(asyncio.get_running_loop())
+        log_pump_task = asyncio.create_task(pump_to_sse(sse_manager.broadcast))
+
         # Auto-connect to the configured broker (inside Uvicorn loop).
         port_to_connect = settings_obj.auto_connect_port or settings_obj.z2m_mqtt_server
         if port_to_connect:
@@ -202,6 +211,7 @@ def create_app() -> FastAPI:
 
         # Shutdown
         stop_scheduler()
+        log_pump_task.cancel()
         await hub_service.disconnect()
 
     app = FastAPI(
@@ -231,6 +241,7 @@ def create_app() -> FastAPI:
     app.include_router(connection, dependencies=[Depends(require_auth)])
     app.include_router(devices, dependencies=[Depends(require_auth)])
     app.include_router(network, dependencies=[Depends(require_auth)])
+    app.include_router(logs, dependencies=[Depends(require_auth)])
     app.include_router(panels, dependencies=[Depends(require_auth)])
     app.include_router(graphs, dependencies=[Depends(require_auth)])
     app.include_router(groups, dependencies=[Depends(require_auth)])

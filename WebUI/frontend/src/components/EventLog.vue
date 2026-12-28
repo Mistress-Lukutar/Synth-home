@@ -1,47 +1,58 @@
 <template>
-  <div class="control-panel">
-    <div class="log-header">
-      <h2 class="panel-title">Event Log</h2>
-      <div class="log-actions">
-        <input
-          v-model="filterText"
-          type="text"
-          class="log-filter"
-          placeholder="Filter events..."
-        />
-        <button class="btn btn-small" @click="copyFiltered">Copy</button>
-        <button class="btn btn-small" @click="clearLogs">Clear</button>
-      </div>
+  <div class="log-panel">
+    <div class="log-actions">
+      <input
+        v-model="filterText"
+        type="text"
+        class="form-input log-filter"
+        placeholder="Filter logs..."
+      />
+      <button class="btn btn-small btn-secondary" @click="copyFiltered">Copy</button>
+      <button class="btn btn-small btn-secondary" @click="clearLogs">Clear</button>
     </div>
-    <div class="event-log" ref="logRef">
-      <div v-if="filteredEvents.length === 0" class="event-item" style="color:#666;">
-        {{ store.state.events.length === 0 ? 'Waiting for connection...' : 'No matching events.' }}
+    <div class="log-box" ref="logRef">
+      <div v-if="filteredRecords.length === 0" class="log-line log-empty">
+        {{ store.state.logRecords.length === 0 ? 'Waiting for logs...' : 'No matching log records.' }}
       </div>
-      <div v-for="(evt, i) in filteredEvents" :key="i" class="event-item">
-        <span class="event-time">[{{ evt.time }}]</span> {{ evt.text }}
+      <div v-for="(rec, i) in filteredRecords" :key="i" class="log-line">
+        <span class="log-time">[{{ formatTime(rec.ts) }}]</span>
+        <span class="log-level" :class="'lvl-' + rec.level.toLowerCase()">{{ rec.level }}</span><span class="log-sep">:</span><span class="log-logger">{{ rec.logger }}</span><span class="log-sep">: </span><span class="log-msg">{{ rec.msg }}{{ rec.exc ? '\n' + rec.exc : '' }}</span>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick, computed } from 'vue'
+import { ref, watch, nextTick, computed, onMounted } from 'vue'
 import { useHubStore } from '../composables/useHubStore'
+import type { LogRecord } from '../api'
 
 const store = useHubStore()
 const logRef = ref<HTMLDivElement | null>(null)
 const filterText = ref('')
 
-const filteredEvents = computed(() => {
+onMounted(() => {
+  // Seed from the backend ring buffer; live records arrive via SSE.
+  store.loadLogs()
+})
+
+function formatTime(ts: number) {
+  return new Date(ts * 1000).toLocaleTimeString(undefined, { hour12: false })
+}
+
+/* Journal-style line: [time] LEVEL:logger: msg (mirrors journalctl output). */
+function lineText(rec: LogRecord) {
+  return `[${formatTime(rec.ts)}] ${rec.level}:${rec.logger}: ${rec.msg}${rec.exc ? '\n' + rec.exc : ''}`
+}
+
+const filteredRecords = computed(() => {
   const q = filterText.value.trim().toLowerCase()
-  if (!q) return store.state.events
-  return store.state.events.filter((e) =>
-    e.text.toLowerCase().includes(q) || e.time.toLowerCase().includes(q)
-  )
+  if (!q) return store.state.logRecords
+  return store.state.logRecords.filter((rec) => lineText(rec).toLowerCase().includes(q))
 })
 
 async function copyFiltered() {
-  const text = filteredEvents.value.map((e) => `[${e.time}] ${e.text}`).join('\n')
+  const text = filteredRecords.value.map(lineText).join('\n')
   try {
     await navigator.clipboard.writeText(text)
   } catch {
@@ -56,85 +67,80 @@ async function copyFiltered() {
 }
 
 function clearLogs() {
-  store.clearEvents()
+  store.clearLogRecords()
 }
 
-watch(() => store.state.events.length, async () => {
+watch(() => store.state.logRecords.length, async () => {
   await nextTick()
   if (logRef.value) logRef.value.scrollTop = logRef.value.scrollHeight
 })
 </script>
 
 <style scoped>
-.control-panel {
-  background: rgba(255,255,255,0.05);
-  border-radius: 12px;
-  padding: 20px;
-  backdrop-filter: blur(10px);
-  transition: opacity 0.3s;
+.log-panel {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-}
-.log-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 15px;
-  flex-shrink: 0;
-}
-.panel-title {
-  font-size: 1rem;
-  margin: 0;
-  color: #aaa;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  gap: 8px;
 }
 .log-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
+/* The parent page's scoped styles do not reach into this component, so the
+ * settings look (inputs/buttons) is repeated here. */
 .log-filter {
-  background: rgba(0,0,0,0.2);
-  border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 4px;
+  width: 240px;
+  max-width: 100%;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
   color: #fff;
-  padding: 4px 8px;
+  padding: 5px 10px;
   font-size: 0.8rem;
+  font-family: inherit;
   outline: none;
-  min-width: 140px;
+  transition: border-color 0.2s;
 }
-.log-filter:focus {
-  border-color: #00ff88;
-}
+.log-filter:focus { border-color: #00ff88; }
 .btn {
-  background: rgba(255,255,255,0.1);
-  border: 1px solid rgba(255,255,255,0.15);
-  border-radius: 4px;
-  color: #ccc;
-  padding: 4px 10px;
-  font-size: 0.75rem;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 6px;
   cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
   transition: background 0.2s;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
 }
-.btn:hover {
-  background: rgba(255,255,255,0.2);
-}
-.event-log {
-  max-height: 260px;
+.btn:hover { background: rgba(255, 255, 255, 0.15); }
+.log-box {
+  height: 420px;
+  max-height: 60vh;
   overflow-y: auto;
-  background: rgba(0,0,0,0.2);
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-family: 'SF Mono', Monaco, monospace;
-  font-size: 0.8rem;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: 'SF Mono', Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  line-height: 1.5;
 }
-.event-log::-webkit-scrollbar { width: 6px; }
-.event-log::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); border-radius: 3px; }
-.event-log::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
-.event-item { margin-bottom: 4px; color: #ccc; white-space: pre-wrap; }
-.event-time { color: #666; }
+.log-box::-webkit-scrollbar { width: 6px; }
+.log-box::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.1); border-radius: 3px; }
+.log-box::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 3px; }
+.log-line { white-space: pre-wrap; word-break: break-word; color: #ccc; margin-bottom: 2px; }
+.log-empty { color: #888; }
+.log-time { color: #666; margin-right: 6px; }
+.log-level { font-weight: 600; color: #888; }
+.lvl-error { color: #ff4444; }
+.lvl-warning { color: #ffaa44; }
+.lvl-critical { color: #ff4444; }
+.log-sep { color: #666; }
+.log-logger { color: #7aa2c5; }
+.log-msg { color: #ccc; }
 </style>

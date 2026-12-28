@@ -1,5 +1,6 @@
 import { reactive, readonly } from 'vue'
 import * as api from '../api'
+import type { LogRecord } from '../api'
 
 export interface Endpoint {
   id: number
@@ -25,11 +26,6 @@ export interface Panel {
   updated_at?: string
 }
 
-export interface HubEvent {
-  time: string
-  text: string
-}
-
 interface PendingCommand {
   ieee: string
   endpoint?: number
@@ -42,7 +38,8 @@ interface State {
   devices: Device[]
   panels: Panel[]
   panelOutputs: Record<number, Record<string, any>>
-  events: HubEvent[]
+  // Backend application log records (Settings log panel), oldest first.
+  logRecords: LogRecord[]
   pendingCommands: Map<string, PendingCommand>
   sseReconnectDelay: number
   evtSource: EventSource | null
@@ -63,7 +60,7 @@ const state = reactive<State>({
   devices: [],
   panels: [],
   panelOutputs: {},
-  events: [],
+  logRecords: [],
   pendingCommands: new Map(),
   sseReconnectDelay: 1000,
   evtSource: null,
@@ -121,23 +118,30 @@ function clearPendingCommands() {
   pendingTimers.clear()
 }
 
-function logEvent(text: string) {
-  const t = new Date().toLocaleTimeString(undefined, { hour12: false })
-  state.events.push({ time: t, text })
-  if (state.events.length > 200) state.events.shift()
+/* The log panel shows the backend application logs (same records the host
+ * journal keeps), seeded from GET /api/logs and appended live via SSE. */
+const MAX_LOG_RECORDS = 1000
+
+function addLogRecord(rec: LogRecord) {
+  state.logRecords.push(rec)
+  if (state.logRecords.length > MAX_LOG_RECORDS) state.logRecords.shift()
+}
+
+async function loadLogs() {
+  try {
+    const data = await api.getLogs(500)
+    if (data.success) state.logRecords = data.logs || []
+  } catch {
+    // Log panel stays empty until the next reload; non-fatal.
+  }
 }
 
 function handleSSEMessage(msg: any) {
-  if (msg.type === 'connected') {
-    logEvent('Hub connected event')
-  } else if (msg.type === 'disconnected') {
-    logEvent('Hub disconnected event')
+  if (msg.type === 'log') {
+    addLogRecord(msg as LogRecord)
   } else if (msg.type === 'hub_message') {
     const data = msg.data || {}
     const evt = data.evt || data.event || 'message'
-    if (evt !== 'device_list') {
-      logEvent(`Hub: ${evt}`)
-    }
     if (['device_joined', 'device_left'].includes(evt)) {
       refreshDevices()
     }
@@ -156,9 +160,6 @@ function handleSSEMessage(msg: any) {
     if (evt === 'ping_result') {
       handlePingResult(data)
     }
-    if (evt === 'error') {
-      logEvent(`Hub error: ${data.message || 'unknown'}`)
-    }
   } else if (msg.type === 'panel_output') {
     const { panel_id, node_id, value } = msg
     if (!state.panelOutputs[panel_id]) {
@@ -175,7 +176,6 @@ function handleSSEMessage(msg: any) {
 function handleAck(data: any) {
   const correlationId = data.correlation_id
   const ok = data.ok
-  const error = data.error
   if (!correlationId) return
 
   const pending = state.pendingCommands.get(correlationId)
@@ -185,10 +185,7 @@ function handleAck(data: any) {
   // state update arrives via a state_change event. Failed sends are dropped
   // immediately; successful sends stay pending until confirmed.
   if (!ok) {
-    logEvent(`Command ${pending.action} failed: ${error || 'unknown'}`)
     removePendingCommand(correlationId)
-  } else {
-    logEvent(`Command ${pending.action} accepted`)
   }
 }
 
@@ -315,7 +312,6 @@ function handleCommandFailed(data: any) {
   if (!correlationId) return
   const pending = state.pendingCommands.get(correlationId)
   if (pending) {
-    logEvent(`Command ${pending.action} failed: ${data.reason || data.error || 'unknown'}`)
     removePendingCommand(correlationId)
   }
 }
@@ -339,7 +335,6 @@ function handleCommandStatus(data: any) {
   if (!pending) return
 
   if (status === 'timeout' || status === 'failed') {
-    logEvent(`Command ${pending.action} ${status} for ${pending.ieee}`)
     removePendingCommand(correlationId)
     return
   }
@@ -360,9 +355,6 @@ function handlePingResult(data: any) {
   const device = state.devices.find(d => d.ieee === ieee)
   if (!device) return
   device.online = online
-  if (!online) {
-    logEvent(`Ping: ${ieee} is offline`)
-  }
 }
 
 function startSSE() {
@@ -377,11 +369,10 @@ function startSSE() {
       const msg = JSON.parse(e.data)
       handleSSEMessage(msg)
     } catch {
-      logEvent('SSE raw: ' + e.data)
+      // Malformed SSE frame: ignore.
     }
   }
   state.evtSource.onerror = async () => {
-    logEvent('SSE error / disconnected')
     state.evtSource?.close()
     state.evtSource = null
     if (!state.sseReconnectTimer && state.isConnected) {
@@ -436,8 +427,8 @@ async function loadDevices() {
     if (data.success) {
       state.devices = data.devices || []
     }
-  } catch (e: any) {
-    logEvent('Load devices error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -449,8 +440,8 @@ async function refreshDevices() {
     if (data.success) {
       state.devices = data.devices || []
     }
-  } catch (e: any) {
-    logEvent('Refresh devices error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   } finally {
     state.refreshingDevices = false;
   }
@@ -478,8 +469,8 @@ async function restoreConnection() {
 async function loadPanels() {
   try {
     state.panels = await api.listPanels()
-  } catch (e: any) {
-    logEvent('Load panels error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -499,8 +490,7 @@ async function reorderPanels(fromIndex: number, toIndex: number) {
   state.panels = list
   try {
     await api.reorderPanels(list.map((p, i) => ({ id: p.id, sort_order: i })))
-  } catch (e: any) {
-    logEvent('Panels reorder failed: ' + e.message)
+  } catch {
     await loadPanels()
   }
 }
@@ -512,8 +502,8 @@ async function reorderPanels(fromIndex: number, toIndex: number) {
 export function useHubStore() {
   return {
     state: readonly(state),
-    logEvent,
-    clearEvents: () => { state.events = [] },
+    loadLogs,
+    clearLogRecords: () => { state.logRecords = [] },
     loadDevices,
     refreshDevices,
     restoreConnection,

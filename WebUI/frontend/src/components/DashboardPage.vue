@@ -62,8 +62,8 @@ async function onAddPanel(): Promise<void> {
   if (!name) return
   try {
     await dash.createPanel(name)
-  } catch (e: any) {
-    store.logEvent('Create panel error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 

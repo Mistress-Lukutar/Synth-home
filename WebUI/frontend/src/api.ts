@@ -102,6 +102,17 @@ export interface HubInfo {
 }
 export const getHubInfo = () => api<HubInfo>('/api/hub')
 
+// Logs (backend application log capture, mirrors the host journal)
+export interface LogRecord {
+  ts: number
+  level: string
+  logger: string
+  msg: string
+  exc?: string
+}
+export const getLogs = (limit = 500) =>
+  api<{ success: boolean; logs: LogRecord[] }>(`/api/logs?limit=${limit}`)
+
 export interface WebUiSettings {
   transition_seconds: number
   availability_timeout_min: number

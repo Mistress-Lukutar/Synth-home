@@ -150,8 +150,8 @@ function onSelectWidget(panelId: number, nodeId: string | null): void {
 async function onUpdatePanel(panelId: number, data: Partial<Panel>): Promise<void> {
   try {
     await dash.patchPanel(panelId, data)
-  } catch (e: any) {
-    store.logEvent('Update panel error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -162,8 +162,8 @@ async function onWidgetLayout(
 ): Promise<void> {
   try {
     await dash.setWidgetLayout(panelId, nodeId, layout)
-  } catch (e: any) {
-    store.logEvent('Widget layout error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -354,8 +354,7 @@ async function onSlotPointerUp(e: PointerEvent): Promise<void> {
     // boxOf reflects the last preview (clamped override) if one happened;
     // g.start is the pre-gesture box recorded for undo.
     await dash.commitPanelLayout(g.panel.id, dash.boxOf(g.panel), { before: g.start })
-  } catch (err: any) {
-    store.logEvent('Move panel error: ' + err.message)
+  } catch {
     await store.loadPanels()
   }
 }
@@ -391,8 +390,7 @@ async function onHandlePointerUp(e: PointerEvent): Promise<void> {
   }
   try {
     await dash.commitPanelLayout(g.panel.id, dash.boxOf(g.panel))
-  } catch (err: any) {
-    store.logEvent('Resize panel error: ' + err.message)
+  } catch {
     await store.loadPanels()
   }
 }

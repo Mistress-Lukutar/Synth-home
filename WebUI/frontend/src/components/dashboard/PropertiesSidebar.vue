@@ -216,8 +216,8 @@ async function loadNodes(panelId: number): Promise<void> {
   try {
     const g = await api.getGraph(panelId)
     nodes.value = g.nodes || []
-  } catch (e: any) {
-    hub.logEvent('Load graph error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -286,8 +286,8 @@ async function patchPanelSafe(data: Partial<Panel>): Promise<void> {
   if (!p) return
   try {
     await dash.patchPanel(p.id, data)
-  } catch (e: any) {
-    hub.logEvent('Update panel error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -318,8 +318,8 @@ async function onPanelBoxField(field: 'x' | 'y' | 'w' | 'h', e: Event): Promise<
   box[field] = Math.round(raw)
   try {
     await dash.commitPanelLayout(p.id, box)
-  } catch (err: any) {
-    hub.logEvent('Panel layout error: ' + err.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -328,8 +328,8 @@ async function onBringToFront(): Promise<void> {
   if (!p) return
   try {
     await dash.bringToFront(p.id)
-  } catch (e: any) {
-    hub.logEvent('Bring to front error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -345,8 +345,8 @@ async function onDeletePanel(): Promise<void> {
   if (!confirm('Delete this panel?')) return
   try {
     await dash.deletePanel(p.id)
-  } catch (e: any) {
-    hub.logEvent('Delete panel error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -360,8 +360,8 @@ async function patchWidgetData(patchData: Record<string, any>): Promise<void> {
     await dash.setWidgetData(s.panelId, s.nodeId, patchData)
     // Keep the local node in sync so the form reflects the persisted values.
     Object.assign(n.data, patchData)
-  } catch (e: any) {
-    hub.logEvent('Widget update error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
@@ -422,8 +422,8 @@ async function applyWidgetLayout(next: WidgetLayout): Promise<void> {
   if (!s || s.kind !== 'widget') return
   try {
     await dash.setWidgetLayout(s.panelId, s.nodeId, next)
-  } catch (e: any) {
-    hub.logEvent('Widget layout error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 

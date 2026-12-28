@@ -155,8 +155,8 @@
 
             <!-- Logs -->
             <div v-if="inCat(cat, 'log-events')" id="set-log-events" class="setting-block">
-              <div class="setting-label">Event log</div>
-              <div class="setting-hint">Recent hub events (last 200).</div>
+              <div class="setting-label">Application log</div>
+              <div class="setting-hint">Backend service logs — the same records the host journal keeps (last 500).</div>
               <EventLog />
             </div>
           </section>
@@ -219,7 +219,7 @@ const tree: TreeCat[] = [
     title: 'Security',
     items: [{ id: 'sec-password', title: 'Password', haystack: 'password change account security' }],
   },
-  { id: 'logs', title: 'Logs', items: [{ id: 'log-events', title: 'Event log', haystack: 'event log hub messages' }] },
+  { id: 'logs', title: 'Logs', items: [{ id: 'log-events', title: 'Application log', haystack: 'application log backend journal' }] },
 ]
 
 const query = ref('')
@@ -266,12 +266,11 @@ function scrollToItem(itemId: string) {
 /* ---- Hub info ---- */
 async function doPermitJoin() {
   if (!hubInfo.value?.connected) return
-  store.logEvent('Permit join sent (180s)')
   try {
     await api.permitJoin(180)
     loadHubInfo()
-  } catch (e: any) {
-    store.logEvent('Permit join error: ' + e.message)
+  } catch {
+    // Backend request failures are visible in the application log panel.
   }
 }
 
