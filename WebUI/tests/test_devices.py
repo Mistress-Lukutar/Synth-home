@@ -82,6 +82,29 @@ def test_rename_device(auth_client):
     data = response.json()
     assert data["success"] is True
     assert data["name"] == "Living Room Lamp"
+    # Hub is disconnected in tests: alias stored, Z2M sync skipped.
+    assert data["synced"] is False
+
+
+def test_rename_syncs_to_z2m(mock_hub, auth_client):
+    mock_hub.device_rename = AsyncMock(return_value={"ok": True})
+    auth_client.app.state.hub_service = mock_hub
+    response = auth_client.patch(
+        "/api/devices/00:11:22:33:44:55:66:77/rename",
+        json={"name": "Kitchen Plug"},
+    )
+    assert response.status_code == 200
+    assert response.json()["synced"] is True
+    mock_hub.device_rename.assert_awaited_once_with("00:11:22:33:44:55:66:77", "Kitchen Plug")
+
+
+def test_rename_rejects_z2m_invalid_names(auth_client):
+    # Same rules Z2M applies to friendly_name (MQTT topic safety).
+    for bad in ("leading/", "/trailing", "hash#tag", "plus+sign", "ends/12", "ctl\x01char", "   "):
+        response = auth_client.patch(
+            "/api/devices/00:11:22:33:44:55:66:77/rename", json={"name": bad}
+        )
+        assert response.status_code == 422, bad
 
 
 @pytest.mark.asyncio

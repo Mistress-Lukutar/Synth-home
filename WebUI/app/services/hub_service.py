@@ -474,6 +474,12 @@ class HubService:
             raise HubConnectionError()
         return await self._client.group_add(name, members, group_id)
 
+    async def device_rename(self, ieee: str, new_name: str) -> dict[str, Any]:
+        """Mirror a WebUI alias to the Z2M friendly_name."""
+        if not self.is_connected():
+            raise HubConnectionError()
+        return await self._client.device_rename(ieee, new_name)
+
     async def group_member_add(self, group: str, device: str) -> dict[str, Any]:
         """Add one device to a Z2M group."""
         if not self.is_connected():
@@ -685,6 +691,7 @@ class HubService:
 
         # A state_change is a sign of life.
         await self._state_manager.set_device_online(ieee, True)
+        name = self.get_friendly_name(ieee)
 
         changes = data.get("changes", [])
         if changes:
@@ -698,7 +705,7 @@ class HubService:
                 if cluster_id is None or attr_id is None:
                     continue
                 await self._state_manager.apply_state_change(
-                    ieee, endpoint_id, cluster_id, attr_id, value
+                    ieee, endpoint_id, cluster_id, attr_id, value, name=name
                 )
         else:
             # Old flat format fallback
@@ -708,7 +715,7 @@ class HubService:
             value = data.get("value")
             if cluster_id is not None and attr_id is not None and value is not None:
                 await self._state_manager.apply_state_change(
-                    ieee, endpoint_id, cluster_id, attr_id, value
+                    ieee, endpoint_id, cluster_id, attr_id, value, name=name
                 )
 
     def _update_cached_device_state(

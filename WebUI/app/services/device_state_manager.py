@@ -118,8 +118,12 @@ class DeviceStateManager:
         cluster_id: int,
         attr_id: int,
         value: Any,
+        name: str | None = None,
     ) -> None:
-        """Persist an attribute report/read_attr response and update caches."""
+        """Persist an attribute report/read_attr response and update caches.
+
+        ``name`` is the Z2M friendly name (log context only).
+        """
         if not ieee:
             return
 
@@ -148,6 +152,7 @@ class DeviceStateManager:
             logger.info(
                 "device_state_updated",
                 ieee=ieee,
+                friendly_name=name or "",
                 ep=ep_key,
                 cluster=cluster_id,
                 attr=attr_id,

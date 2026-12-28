@@ -637,6 +637,11 @@ class Z2mClient:
         response = await self._bridge_request("device/interview", {"id": ieee})
         return {"ok": response.get("status") == "ok", "status": response.get("status", "timeout")}
 
+    async def device_rename(self, ieee: str, new_name: str) -> dict[str, Any]:
+        """Rename a device in Z2M (persists the friendly_name to its config)."""
+        response = await self._bridge_request("device/rename", {"from": ieee, "to": new_name})
+        return {"ok": response.get("status") == "ok", "status": response.get("status", "timeout")}
+
     async def group_add(
         self, name: str, members: list[str], group_id: int | None = None
     ) -> dict[str, Any]:

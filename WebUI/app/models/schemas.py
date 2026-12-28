@@ -1,6 +1,8 @@
 """Pydantic request/response models for the ZigbeeHUB WebUI."""
 
-from pydantic import BaseModel, Field
+import re
+
+from pydantic import BaseModel, Field, field_validator
 
 
 
@@ -20,7 +22,26 @@ class PermitJoinRequest(BaseModel):
 
 
 class RenameRequest(BaseModel):
-    name: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("name")
+    @classmethod
+    def _check_z2m_friendly_name(cls, v: str) -> str:
+        # Mirrors Zigbee2MQTT's validateFriendlyName: the alias is synced to
+        # Z2M as friendly_name, so reject names Z2M would refuse (MQTT topic
+        # rules) before storing them.
+        v = v.strip()
+        if not v:
+            raise ValueError("name must be at least 1 char long")
+        if v.startswith("/") or v.endswith("/"):
+            raise ValueError("name is not allowed to start or end with /")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in v):
+            raise ValueError("name is not allowed to contain control characters")
+        if re.search(r".*/\d*$", v):
+            raise ValueError('name cannot end with a "/digits" segment')
+        if "#" in v or "+" in v:
+            raise ValueError("MQTT wildcards (+ and #) are not allowed in name")
+        return v
 
 
 class DeviceResponse(BaseModel):
@@ -47,6 +68,9 @@ class RenameResponse(BaseModel):
     success: bool
     ieee: str
     name: str
+    synced: bool = Field(
+        default=False, description="True when the alias was mirrored to the Z2M friendly_name"
+    )
 
 
 class ReadAttrRequest(BaseModel):

@@ -19,7 +19,7 @@ from app.models.schemas import (
 from app.repositories.device import DeviceRepository
 from app.repositories.device_alias import DeviceAliasRepository
 from app.services import telemetry_history
-from app.services.hub_service import HubService
+from app.services.hub_service import HubConnectionError, HubService
 
 router = APIRouter()
 
@@ -79,11 +79,22 @@ async def rename_device(
     ieee: str,
     req: RenameRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
+    service: Annotated[HubService, Depends(get_hub_service)],
 ) -> dict:
     repo = DeviceAliasRepository(db)
     await repo.upsert(ieee, req.name)
     await db.commit()
-    return {"success": True, "ieee": ieee, "name": req.name}
+
+    # Best-effort mirror of the alias to the Z2M friendly_name; the WebUI
+    # alias stays authoritative even when the hub is down or Z2M refuses
+    # (e.g. the name is already taken by another entity).
+    synced = False
+    if service.is_connected():
+        try:
+            synced = bool((await service.device_rename(ieee, req.name)).get("ok"))
+        except HubConnectionError:
+            synced = False
+    return {"success": True, "ieee": ieee, "name": req.name, "synced": synced}
 
 
 @router.post(
