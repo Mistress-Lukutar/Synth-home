@@ -162,3 +162,81 @@ def test_flow_delay_does_not_block_sibling_branch(auth_client):
     time.sleep(0.5)
     msgs = [e["msg"] for e in auth_client.get("/api/logs?limit=50").json()["logs"]]
     assert any("delayed-branch" in m for m in msgs)
+
+
+def test_flow_or_fires_on_second_trigger_port(auth_client):
+    """flow_or must see the port that actually fired (trigger_a/trigger_b)."""
+    import time
+
+    r = auth_client.post("/api/panels", json={"name": "Or Graph"})
+    pid = r.json()["id"]
+    graph = {
+        "nodes": [
+            {"id": "sw1", "type": "panel_switch_input", "pos": {"x": 0, "y": 0},
+             "data": {"label": "S"}},
+            {"id": "or1", "type": "flow_or", "pos": {"x": 200, "y": 0}, "data": {}},
+            {"id": "lb", "type": "log_message", "pos": {"x": 400, "y": 0},
+             "data": {"level": "warning", "message": "or fired"}},
+        ],
+        "connections": [
+            {"id": "c1", "from": {"node": "sw1", "output": "changed"},
+             "to": {"node": "or1", "input": "trigger_b"}},
+            {"id": "c2", "from": {"node": "or1", "output": "trigger"},
+             "to": {"node": "lb", "input": "trigger"}},
+        ],
+    }
+    auth_client.put(f"/api/graphs/{pid}", json=graph)
+    auth_client.post(f"/api/panels/{pid}/input", json={"node_id": "sw1", "value": True})
+    time.sleep(0.2)
+    msgs = [e["msg"] for e in auth_client.get("/api/logs?limit=50").json()["logs"]]
+    assert any("or fired" in m for m in msgs)
+
+
+def test_delay_resume_does_not_rearm_delay(auth_client):
+    """Regression: data-resolution used to re-run the delay node as a data
+    node, re-arming its timer on every resume (infinite loop)."""
+    import time
+
+    r = auth_client.post("/api/panels", json={"name": "Rearm Graph"})
+    pid = r.json()["id"]
+    graph = {
+        "nodes": [
+            {"id": "sw1", "type": "panel_switch_input", "pos": {"x": 0, "y": 0},
+             "data": {"label": "S"}},
+            {"id": "d1", "type": "flow_delay", "pos": {"x": 200, "y": 0},
+             "data": {"seconds": 0.2}},
+            {"id": "ct", "type": "device_set_color_temperature", "pos": {"x": 400, "y": 0},
+             "data": {"ct": 111}},
+            {"id": "gp", "type": "group_picker", "pos": {"x": 200, "y": 100},
+             "data": {"group": 1}},
+            {"id": "ramp", "type": "light_ramp", "pos": {"x": 600, "y": 0},
+             "data": {"level": 100, "from_level": 0, "transition": 1800}},
+            {"id": "lb", "type": "log_message", "pos": {"x": 400, "y": 100},
+             "data": {"level": "warning", "message": "branch done"}},
+        ],
+        "connections": [
+            {"id": "c1", "from": {"node": "sw1", "output": "changed"},
+             "to": {"node": "d1", "input": "trigger"}},
+            {"id": "c2", "from": {"node": "d1", "output": "done"},
+             "to": {"node": "ct", "input": "trigger"}},
+            {"id": "c3", "from": {"node": "d1", "output": "done"},
+             "to": {"node": "lb", "input": "trigger"}},
+            {"id": "c4", "from": {"node": "d1", "output": "done"},
+             "to": {"node": "ramp", "input": "trigger"}},
+            {"id": "c5", "from": {"node": "gp", "output": "group"},
+             "to": {"node": "ct", "input": "device"}},
+            {"id": "c6", "from": {"node": "ct", "output": "device"},
+             "to": {"node": "ramp", "input": "device"}},
+        ],
+    }
+    auth_client.put(f"/api/graphs/{pid}", json=graph)
+    auth_client.post(f"/api/panels/{pid}/input", json={"node_id": "sw1", "value": True})
+    time.sleep(0.5)
+    first = [e["msg"] for e in auth_client.get("/api/logs?limit=100").json()["logs"]]
+    n_lb = sum("branch done" in m for m in first)
+    time.sleep(0.7)
+    second = [e["msg"] for e in auth_client.get("/api/logs?limit=100").json()["logs"]]
+    n_lb_after = sum("branch done" in m for m in second)
+    # One branch execution, no re-arming loop.
+    assert n_lb == 1
+    assert n_lb_after == n_lb

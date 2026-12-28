@@ -171,6 +171,13 @@ class GraphExecutor:
                     return data_cache.get(upstream_id, {}).get(upstream_output)
             return None
 
+        def _trigger_input_names(node: GraphNode) -> set[str]:
+            """Names of trigger-type input ports of a node."""
+            meta = self._node_registry.get(node.type) if self._node_registry else None
+            if meta is None:
+                return {"trigger"}
+            return {p.name for p in meta.inputs if p.type == "trigger"}
+
         async def _execute_data_node(node_id: str) -> None:
             """Evaluate a pure data node and cache its outputs."""
             if node_id in data_cache:
@@ -183,10 +190,13 @@ class GraphExecutor:
                 executed.add(node_id)
                 return
 
-            # Gather all upstream data inputs recursively
+            # Gather upstream data inputs recursively. Trigger-type inputs are
+            # excluded: resolving them would re-run trigger/upstream nodes as
+            # data nodes (e.g. re-arming a flow_delay on every resume).
+            trigger_inputs = _trigger_input_names(node)
             node_inputs: dict[str, Any] = {}
             for c in connections:
-                if c.target_node_id == node_id:
+                if c.target_node_id == node_id and c.target_input not in trigger_inputs:
                     val = await resolve_data(node_id, c.target_input)
                     node_inputs[c.target_input] = val
 
@@ -200,7 +210,7 @@ class GraphExecutor:
                 data_cache[node_id] = {}
                 executed.add(node_id)
 
-        async def _execute_trigger_node(node_id: str) -> dict[str, Any]:
+        async def _execute_trigger_node(node_id: str, input_port: str | None) -> dict[str, Any]:
             """Evaluate a trigger/action node (called when it is activated)."""
             node = node_map[node_id]
             executor = NODE_EXECUTORS.get(node.type)
@@ -209,14 +219,20 @@ class GraphExecutor:
                 return {}
 
             # Gather non-trigger data inputs lazily
+            trigger_inputs = _trigger_input_names(node)
             node_inputs: dict[str, Any] = {}
             for c in connections:
-                if c.target_node_id == node_id and c.target_input != "trigger":
+                if c.target_node_id == node_id and c.target_input not in trigger_inputs:
                     val = await resolve_data(node_id, c.target_input)
                     node_inputs[c.target_input] = val
 
-            # Mark trigger input as active since this node was queued via trigger-flow
-            node_inputs["trigger"] = True
+            # Mark the input port that fired as active since this node was
+            # queued via trigger-flow (multi-input nodes like flow_or read
+            # their specific port: trigger_a / trigger_b).
+            port = input_port or "trigger"
+            node_inputs[port] = True
+            if port != "trigger":
+                node_inputs["trigger"] = True
 
             try:
                 outputs = await executor.execute(ctx, node, node_inputs)
@@ -239,23 +255,27 @@ class GraphExecutor:
             out_meta = next((o for o in meta.outputs if o.name == output_name), None)
             return out_meta is not None and out_meta.type == "trigger"
 
-        # BFS over trigger-flow
-        queue: deque[str] = deque()
+        # BFS over trigger-flow: entries carry the input port that fired so
+        # multi-input nodes (flow_or) see which trigger port was active.
+        queue: deque[tuple[str, str | None]] = deque()
+        seeded: set[str] = set()
         if triggered_node_id and triggered_node_id in node_map:
-            queue.append(triggered_node_id)
+            queue.append((triggered_node_id, None))
+            seeded.add(triggered_node_id)
         # Delay resume: enter at the downstream nodes instead of re-running
         # the delay node (which would start the wait over).
         for seed in seed_node_ids or ():
-            if seed in node_map and seed not in queue:
-                queue.append(seed)
+            if seed in node_map and seed not in seeded:
+                seeded.add(seed)
+                queue.append((seed, None))
 
         while queue:
-            current_id = queue.popleft()
+            current_id, input_port = queue.popleft()
             if current_id in executed:
                 continue
             executed.add(current_id)
 
-            outputs = await _execute_trigger_node(current_id)
+            outputs = await _execute_trigger_node(current_id, input_port)
 
             # Propagate along trigger connections
             for c in connections:
@@ -264,6 +284,6 @@ class GraphExecutor:
                     and _is_trigger_output(node_map[current_id].type, c.source_output)
                     and outputs.get(c.source_output)
                 ):
-                    queue.append(c.target_node_id)
+                    queue.append((c.target_node_id, c.target_input))
 
         return len(executed)
