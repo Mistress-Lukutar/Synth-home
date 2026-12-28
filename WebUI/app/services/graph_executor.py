@@ -6,6 +6,7 @@ from typing import Any
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import async_session
 from app.models.db_models import GraphConnection, GraphNode, Panel
 from app.repositories.graph import (
     GraphConnectionRepository,
@@ -21,6 +22,7 @@ from app.services.log_stream import (
     set_current_node_level,
 )
 from app.services.node_executors.base import NODE_EXECUTORS, ExecutionContext
+from app.services.node_executors.logic import set_delay_resume_hook
 from app.services.node_registry import NodeRegistry
 from app.services.panel_state_service import PanelStateService
 
@@ -49,12 +51,39 @@ class GraphExecutor:
         self._node_registry = node_registry
         self._device_state_manager = device_state_manager
         self._event_bus = event_bus
+        # flow_delay continues its downstream branch in a detached task;
+        # the executor needs a way back into the graph after the wait.
+        set_delay_resume_hook(self._resume_after_delay)
+
+    async def _resume_after_delay(self, panel_id: int, node_id: str) -> None:
+        """Run the graph downstream of a flow_delay node once its wait elapsed.
+
+        The BFS is seeded with the delay node's trigger targets: re-entering at
+        the delay node itself would just start the wait over.
+        """
+        async with async_session() as session:
+            seeds: list[str] = []
+            graph = await NodeGraphRepository(session).get_by_panel_id(panel_id)
+            if graph is not None:
+                conns = await GraphConnectionRepository(session).get_for_graph(graph.id)
+                seeds = [c.target_node_id for c in conns if c.source_node_id == node_id]
+            result = await self.run(
+                panel_id, session, triggered_node_id=None, seed_node_ids=seeds
+            )
+        logger.info(
+            "delay_branch_resumed",
+            panel_id=panel_id,
+            node_id=node_id,
+            success=result.get("success"),
+            executed_nodes=result.get("executed_nodes"),
+        )
 
     async def run(
         self,
         panel_id: int,
         db: AsyncSession,
         triggered_node_id: str | None = None,
+        seed_node_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """Load and execute the graph attached to *panel_id*.
 
@@ -105,7 +134,9 @@ class GraphExecutor:
             level_token = set_current_node_level(level)
 
         try:
-            executed = await self._execute_graph(ctx, nodes, connections, triggered_node_id)
+            executed = await self._execute_graph(
+                ctx, nodes, connections, triggered_node_id, seed_node_ids=seed_node_ids
+            )
             return {"success": True, "executed_nodes": executed}
         except Exception as exc:
             logger.exception("graph_execution_failed", panel_id=panel_id)
@@ -120,6 +151,7 @@ class GraphExecutor:
         nodes: list[GraphNode],
         connections: list[GraphConnection],
         triggered_node_id: str | None,
+        seed_node_ids: list[str] | None = None,
     ) -> int:
         """Run the graph using trigger-driven BFS and return the number of nodes executed."""
         node_map = {n.id: n for n in nodes}
@@ -211,6 +243,11 @@ class GraphExecutor:
         queue: deque[str] = deque()
         if triggered_node_id and triggered_node_id in node_map:
             queue.append(triggered_node_id)
+        # Delay resume: enter at the downstream nodes instead of re-running
+        # the delay node (which would start the wait over).
+        for seed in seed_node_ids or ():
+            if seed in node_map and seed not in queue:
+                queue.append(seed)
 
         while queue:
             current_id = queue.popleft()

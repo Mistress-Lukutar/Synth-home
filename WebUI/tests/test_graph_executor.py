@@ -116,3 +116,49 @@ def test_unknown_node_type_skipped_gracefully(auth_client):
 def test_panel_input_not_found(auth_client):
     response = auth_client.post("/api/panels/99999/input", json={"node_id": "x", "value": 1})
     assert response.status_code == 404
+
+
+def test_flow_delay_does_not_block_sibling_branch(auth_client):
+    """A long flow_delay must not block other branches of the same run.
+
+    Regression: the BFS walk awaited the delay inline, so siblings queued
+    behind it (and the APScheduler job itself) stalled for its whole duration.
+    """
+    import time
+
+    r = auth_client.post("/api/panels", json={"name": "Delay Graph"})
+    panel_id = r.json()["id"]
+    graph = {
+        "nodes": [
+            {"id": "sw1", "type": "panel_switch_input", "pos": {"x": 0, "y": 0},
+             "data": {"label": "S"}},
+            {"id": "la", "type": "log_message", "pos": {"x": 200, "y": 0},
+             "data": {"level": "info", "message": "immediate-branch"}},
+            {"id": "d1", "type": "flow_delay", "pos": {"x": 200, "y": 100},
+             "data": {"seconds": 0.3}},
+            {"id": "lb", "type": "log_message", "pos": {"x": 400, "y": 100},
+             "data": {"level": "info", "message": "delayed-branch"}},
+        ],
+        "connections": [
+            {"id": "c1", "from": {"node": "sw1", "output": "changed"},
+             "to": {"node": "la", "input": "trigger"}},
+            {"id": "c2", "from": {"node": "sw1", "output": "changed"},
+             "to": {"node": "d1", "input": "trigger"}},
+            {"id": "c3", "from": {"node": "d1", "output": "done"},
+             "to": {"node": "lb", "input": "trigger"}},
+        ],
+    }
+    auth_client.put(f"/api/graphs/{panel_id}", json=graph)
+    started = time.monotonic()
+    auth_client.post(f"/api/panels/{panel_id}/input", json={"node_id": "sw1", "value": True})
+    # The run must return without waiting for the delay.
+    assert time.monotonic() - started < 0.25
+
+    time.sleep(0.1)
+    msgs = [e["msg"] for e in auth_client.get("/api/logs?limit=50").json()["logs"]]
+    assert any("immediate-branch" in m for m in msgs)
+    assert not any("delayed-branch" in m for m in msgs)
+
+    time.sleep(0.5)
+    msgs = [e["msg"] for e in auth_client.get("/api/logs?limit=50").json()["logs"]]
+    assert any("delayed-branch" in m for m in msgs)

@@ -1,6 +1,7 @@
 """Tests for trigger nodes, flow-control nodes, and PanelTriggerService."""
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -9,7 +10,12 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.models.db_models import GraphNode
 from app.services.event_bus import EventBus
 from app.services.graph_executor import GraphExecutor
-from app.services.node_executors.logic import FlowDelayExecutor, FlowIfExecutor, FlowOrExecutor
+from app.services.node_executors.logic import (
+    FlowDelayExecutor,
+    FlowIfExecutor,
+    FlowOrExecutor,
+    set_delay_resume_hook,
+)
 from app.services.node_executors.trigger import (
     TriggerDeviceEventExecutor,
     TriggerIntervalExecutor,
@@ -39,25 +45,41 @@ class TestFlowIfExecutor:
 
 
 class TestFlowDelayExecutor:
+    @pytest.fixture(autouse=True)
+    def _reset_resume_hook(self):
+        yield
+        set_delay_resume_hook(None)
+
     async def test_no_trigger_no_delay(self):
         ex = FlowDelayExecutor()
         node = GraphNode(id="n1", graph_id=1, type="flow_delay", data={"seconds": 0.05})
         result = await ex.execute(None, node, {"trigger": False})
         assert result == {"done": False}
 
-    async def test_trigger_delays(self):
+    async def test_trigger_defers_and_resumes(self):
+        calls: list[tuple] = []
+
+        async def hook(panel_id, node_id):
+            calls.append((panel_id, node_id))
+
+        set_delay_resume_hook(hook)
         ex = FlowDelayExecutor()
-        node = GraphNode(id="n1", graph_id=1, type="flow_delay", data={"seconds": 0.1})
+        node = GraphNode(id="n1", graph_id=1, type="flow_delay", data={"seconds": 0.05})
         start = asyncio.get_event_loop().time()
-        result = await ex.execute(None, node, {"trigger": True})
+        result = await ex.execute(SimpleNamespace(panel_id=7), node, {"trigger": True})
         elapsed = asyncio.get_event_loop().time() - start
-        assert result == {"done": True}
-        assert elapsed >= 0.08
+        # The wait runs in a detached task: execute returns immediately and
+        # the downstream branch fires after the delay.
+        assert result == {"done": False}
+        assert elapsed < 0.04
+        await asyncio.sleep(0.12)
+        assert calls == [(7, "n1")]
 
     async def test_invalid_seconds_fallback(self):
+        # Without a resume hook the delay is skipped and the trigger passes.
         ex = FlowDelayExecutor()
         node = GraphNode(id="n1", graph_id=1, type="flow_delay", data={"seconds": "bad"})
-        result = await ex.execute(None, node, {"trigger": True})
+        result = await ex.execute(SimpleNamespace(panel_id=1), node, {"trigger": True})
         assert result == {"done": True}
 
 
