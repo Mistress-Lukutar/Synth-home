@@ -92,6 +92,11 @@ watch(() => store.state.widgetsTick, () => void customWidgets.loadWidgets())
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+/* Native form controls (select popups, date/range inputs) render dark. */
+:root {
+  color-scheme: dark;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background: #1a1a1a;
@@ -137,6 +142,11 @@ header {
   border-bottom: 1px solid rgba(255,255,255,0.1);
   margin-bottom: 20px;
   flex-shrink: 0;
+  /* Pinned on every page while scrolling. */
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: #1a1a1a;
 }
 
 .brand { display: flex; align-items: center; gap: 15px; }

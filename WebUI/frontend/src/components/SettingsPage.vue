@@ -553,21 +553,21 @@ async function doChangePassword() {
 }
 .settings-search .search-input:focus { border-color: #00ff88; }
 
+/* The page itself never scrolls here: only .settings-main scrolls while the
+ * tree column stays fixed beside it. */
 .settings-body {
   display: flex;
   gap: 0;
-  align-items: flex-start;
+  align-items: stretch;
+  height: calc(100vh - 205px);
 }
 
-/* Sidebar tree — page-level scroll like the other tabs, no inner
- * scrollbar (an inner one would make this tab's content narrower). */
 .settings-tree {
   width: 230px;
   flex-shrink: 0;
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   padding-right: 10px;
-  position: sticky;
-  top: 8px;
+  overflow-y: auto;
 }
 .tree-cat { margin-bottom: 2px; }
 .tree-cat-header {
@@ -617,6 +617,8 @@ async function doChangePassword() {
   flex: 1;
   min-width: 0;
   padding-left: 24px;
+  padding-right: 6px;
+  overflow-y: auto;
 }
 .settings-section { margin-bottom: 28px; }
 .section-title {
@@ -727,13 +729,19 @@ async function doChangePassword() {
 .log-level-name { color: #888; font-size: 0.8rem; min-width: 130px; }
 
 @media (max-width: 768px) {
-  .settings-body { flex-direction: column; }
+  .settings-body {
+    flex-direction: column;
+    height: auto;
+  }
   .settings-tree {
     width: 100%;
     border-right: none;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    position: static;
+    overflow-y: visible;
   }
-  .settings-main { padding-left: 0; }
+  .settings-main {
+    padding-left: 0;
+    overflow-y: visible;
+  }
 }
 </style>
