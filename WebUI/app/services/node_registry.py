@@ -694,6 +694,32 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
             config_fields=[],
         ),
+        # --- Logging -------------------------------------------------------
+        NodeTypeMeta(
+            type="log_message",
+            category="flow",
+            label="Log message",
+            description="Emit a log record at the configured level when triggered.",
+            inputs=[
+                NodePortMeta(name="trigger", label="Trigger", type="trigger"),
+            ],
+            config_fields=[
+                NodeConfigField(
+                    name="level",
+                    label="Level",
+                    type="select",
+                    default="info",
+                    options=[
+                        {"value": "debug", "label": "Debug"},
+                        {"value": "info", "label": "Info"},
+                        {"value": "warning", "label": "Warning"},
+                        {"value": "error", "label": "Error"},
+                    ],
+                ),
+                NodeConfigField(name="message", label="Message", type="text", default=""),
+            ],
+        ),
+
         # --- Triggers ------------------------------------------------------
         NodeTypeMeta(
             type="trigger_schedule",

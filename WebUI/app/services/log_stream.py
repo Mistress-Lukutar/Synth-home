@@ -26,7 +26,12 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # and APScheduler job-wrapper lines (which carry the job id in the message)
 # are resolved through the node-id map maintained by PanelTriggerService.
 DEFAULT_NODE_LOG_LEVEL = "warning"
-_LEVEL_RANK = {"info": logging.INFO, "warning": logging.WARNING, "error": logging.ERROR}
+_LEVEL_RANK = {
+    "debug": logging.DEBUG,
+    "info": logging.INFO,
+    "warning": logging.WARNING,
+    "error": logging.ERROR,
+}
 
 # Mutable via the persisted "log_settings" system setting (Settings page).
 _default_node_level = DEFAULT_NODE_LOG_LEVEL
