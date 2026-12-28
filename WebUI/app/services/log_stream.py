@@ -7,6 +7,7 @@ clients as ``log`` events (pump task in the app lifespan).
 """
 
 import asyncio
+import contextvars
 import logging
 import re
 import threading
@@ -19,6 +20,69 @@ _MAX_QUEUE = 200
 # structlog's ConsoleRenderer emits SGR color codes even when stdout is not a
 # tty; the log panel renders plain text, so strip them at capture time.
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+# Per-node log verbosity. Trigger nodes expose a "log_level" config field;
+# records produced while a node's graph runs are dropped below that level,
+# and APScheduler job-wrapper lines (which carry the job id in the message)
+# are resolved through the node-id map maintained by PanelTriggerService.
+DEFAULT_NODE_LOG_LEVEL = "warning"
+_LEVEL_RANK = {"info": logging.INFO, "warning": logging.WARNING, "error": logging.ERROR}
+
+# Job ids created by PanelTriggerService: panel_trigger_<panel>_<node_id>
+_APS_JOB_ID_RE = re.compile(r"panel_trigger_\d+_(n_[0-9]+_[0-9]+)")
+
+_node_log_levels: dict[str, str] = {}
+_current_node_level: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "current_node_log_level", default=""
+)
+
+
+def set_current_node_level(level: str):
+    """Set the log level for records emitted during the current graph run."""
+    return _current_node_level.set(level)
+
+
+def reset_current_node_level(token) -> None:
+    """Restore the previous per-execution log level."""
+    _current_node_level.reset(token)
+
+
+def set_node_log_level(node_id: str, level: str) -> None:
+    _node_log_levels[node_id] = level
+
+
+def get_node_log_level(node_id: str) -> str:
+    return _node_log_levels.get(node_id, DEFAULT_NODE_LOG_LEVEL)
+
+
+class NodeLogLevelFilter(logging.Filter):
+    """Drop records below the configured log level of the node that emitted them."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        level = _current_node_level.get()
+        if not level:
+            # APScheduler logs "Running job"/"executed successfully" around the
+            # job function, outside the execution context; the job id in the
+            # message maps back to the trigger node.
+            if not record.name.startswith("apscheduler"):
+                return True
+            match = _APS_JOB_ID_RE.search(record.getMessage())
+            if match is None:
+                return True
+            level = get_node_log_level(match.group(1))
+        return record.levelno >= _LEVEL_RANK.get(level, _LEVEL_RANK[DEFAULT_NODE_LOG_LEVEL])
+
+
+def install_log_filter() -> None:
+    """Attach the node log-level filter to every root handler (idempotent).
+
+    Logger-level filters are skipped for records propagating from child
+    loggers, so the filter must sit on the handlers themselves.
+    """
+    root = logging.getLogger()
+    for handler in root.handlers:
+        if not any(isinstance(f, NodeLogLevelFilter) for f in handler.filters):
+            handler.addFilter(NodeLogLevelFilter())
 
 
 class LogStream:

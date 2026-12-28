@@ -61,6 +61,17 @@ _TELEMETRY_STATE_KEYS = (
     "temperature_c",
 )
 
+# Per-node log verbosity offered by trigger nodes (records emitted while the
+# node's graph runs are dropped below this level; see services/log_stream.py).
+_LOG_LEVEL_FIELD = NodeConfigField(
+    name="log_level",
+    label="Log level",
+    type="select",
+    default="warning",
+    options=[{"value": "info", "label": "Info"}, {"value": "warning", "label": "Warning"}],
+)
+
+
 # ---------------------------------------------------------------------------
 # Built-in node catalogue (Phase 2 baseline)
 # ---------------------------------------------------------------------------
@@ -697,6 +708,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                 NodeConfigField(
                     name="days", label="Days", type="text", default="mon,tue,wed,thu,fri,sat,sun"
                 ),
+                _LOG_LEVEL_FIELD,
             ],
         ),
         NodeTypeMeta(
@@ -717,6 +729,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                     max=86400,
                     step=1,
                 ),
+                _LOG_LEVEL_FIELD,
             ],
         ),
         NodeTypeMeta(
@@ -746,6 +759,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                     type="device_select",
                     required=False,
                 ),
+                _LOG_LEVEL_FIELD,
             ],
         ),
     ]

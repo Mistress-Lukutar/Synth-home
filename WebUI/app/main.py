@@ -34,7 +34,12 @@ from app.routers import (
 from app.services import z2m_client
 from app.scheduler_engine import get_scheduler, start_scheduler, stop_scheduler
 from app.services import sse_manager
-from app.services.log_stream import install_capture_handler, log_stream, pump_to_sse
+from app.services.log_stream import (
+    install_capture_handler,
+    install_log_filter,
+    log_stream,
+    pump_to_sse,
+)
 from app.services.auth_service import LoginThrottle
 from app.services.device_state_manager import DeviceStateManager
 from app.services.event_bus import EventBus
@@ -68,6 +73,8 @@ def configure_logging(log_level: str) -> None:
     # Mirror every record into the in-memory log stream (Settings page log
     # panel). Idempotent: configure_logging runs in both main() and the app.
     install_capture_handler()
+    # Per-node verbosity filter (trigger nodes expose a log_level field).
+    install_log_filter()
 
 
 def _sse_bridge(event_type: str, payload: dict) -> None:

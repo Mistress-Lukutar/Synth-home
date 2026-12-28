@@ -2,7 +2,15 @@
 
 import logging
 
-from app.services.log_stream import CaptureHandler, LogStream
+from app.services.log_stream import (
+    CaptureHandler,
+    LogStream,
+    NodeLogLevelFilter,
+    install_log_filter,
+    reset_current_node_level,
+    set_current_node_level,
+    set_node_log_level,
+)
 
 
 def test_capture_handler_records_entries():
@@ -49,3 +57,45 @@ def test_logs_endpoint(auth_client):
 def test_logs_endpoint_requires_auth(client):
     response = client.get("/api/logs")
     assert response.status_code == 401
+
+
+def _record(level: int, logger_name: str, msg: str) -> logging.LogRecord:
+    return logging.LogRecord(logger_name, level, "test.py", 1, msg, (), None)
+
+
+def test_filter_uses_context_level():
+    f = NodeLogLevelFilter()
+    token = set_current_node_level("warning")
+    try:
+        assert f.filter(_record(logging.INFO, "app.x", "info line")) is False
+        assert f.filter(_record(logging.WARNING, "app.x", "warn line")) is True
+    finally:
+        reset_current_node_level(token)
+    token = set_current_node_level("info")
+    try:
+        assert f.filter(_record(logging.INFO, "app.x", "info line")) is True
+    finally:
+        reset_current_node_level(token)
+
+
+def test_filter_apscheduler_job_line_uses_node_map():
+    set_node_log_level("n_1_2", "warning")
+    f = NodeLogLevelFilter()
+    rec = _record(
+        logging.INFO,
+        "apscheduler.executors.default",
+        'Running job "x" (trigger: interval[0:00:01]) (id: panel_trigger_2_n_1_2, scheduled at z)',
+    )
+    assert f.filter(rec) is False
+    set_node_log_level("n_1_2", "info")
+    assert f.filter(rec) is True
+    # Records outside node execution and not APScheduler pass untouched.
+    assert f.filter(_record(logging.INFO, "app.other", "msg")) is True
+
+
+def test_install_log_filter_is_idempotent():
+    install_log_filter()
+    count_before = sum(len(h.filters) for h in logging.getLogger().handlers)
+    install_log_filter()
+    count_after = sum(len(h.filters) for h in logging.getLogger().handlers)
+    assert count_before == count_after

@@ -158,6 +158,13 @@ clusters) is exposed to the automation/panel system as ordinary state keys:
   `interval_s` seconds), `panel_float_output` (label/unit/decimals),
   `panel_chart` (device + key + window; pure frontend widget that loads the
   history API on mount and refreshes on `telemetry_recorded` events).
+- **Node log verbosity:** trigger nodes expose a `log_level` select field
+  (`info` / `warning`, default `warning`). `GraphExecutor` sets a contextvar
+  for the duration of a graph run and `log_stream.NodeLogLevelFilter` (on the
+  root handlers, so both stdout/journal and the WebUI stream) drops records
+  below it; APScheduler job-wrapper lines are resolved through the node-id map
+  kept by `PanelTriggerService`. Raise a node to `info` to get its per-tick
+  logs back.
 - **Example wiring** (consumption panel): `trigger_device_event`
   (state_change, device filter) -> `read_device_state` (key=power_w) ->
   `panel_float_output`; thresholds via `math_compare` -> `flow_if` ->

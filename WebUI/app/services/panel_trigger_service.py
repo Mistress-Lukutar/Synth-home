@@ -24,6 +24,7 @@ from app.models.db_models import GraphNode, Panel
 from app.repositories.graph import GraphNodeRepository, NodeGraphRepository
 from app.services.event_bus import EventBus
 from app.services.graph_executor import GraphExecutor
+from app.services.log_stream import DEFAULT_NODE_LOG_LEVEL, set_node_log_level
 
 logger = structlog.get_logger(__name__)
 
@@ -121,6 +122,11 @@ class PanelTriggerService:
         node_repo = GraphNodeRepository(db)
         nodes = await node_repo.get_for_graph(graph.id)
         for node in nodes:
+            # Keep the node-id -> log level map fresh for the APScheduler
+            # job-wrapper lines (they run outside the graph execution context).
+            set_node_log_level(
+                node.id, (node.data or {}).get("log_level") or DEFAULT_NODE_LOG_LEVEL
+            )
             if node.type == "trigger_schedule":
                 job_id = self._register_schedule_trigger(panel_id, node)
                 if job_id:

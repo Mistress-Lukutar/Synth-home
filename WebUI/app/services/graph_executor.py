@@ -15,6 +15,11 @@ from app.repositories.graph import (
 from app.services.device_state_manager import DeviceStateManager
 from app.services.event_bus import EventBus
 from app.services.hub_service import HubService
+from app.services.log_stream import (
+    DEFAULT_NODE_LOG_LEVEL,
+    reset_current_node_level,
+    set_current_node_level,
+)
 from app.services.node_executors.base import NODE_EXECUTORS, ExecutionContext
 from app.services.node_registry import NodeRegistry
 from app.services.panel_state_service import PanelStateService
@@ -91,12 +96,23 @@ class GraphExecutor:
             event_bus=self._event_bus,
         )
 
+        # Per-node log verbosity: records emitted while this graph runs are
+        # dropped below the trigger node's log_level (default: warning).
+        trigger_node = next((n for n in nodes if n.id == triggered_node_id), None)
+        level_token = None
+        if trigger_node is not None:
+            level = (trigger_node.data or {}).get("log_level") or DEFAULT_NODE_LOG_LEVEL
+            level_token = set_current_node_level(level)
+
         try:
             executed = await self._execute_graph(ctx, nodes, connections, triggered_node_id)
             return {"success": True, "executed_nodes": executed}
         except Exception as exc:
             logger.exception("graph_execution_failed", panel_id=panel_id)
             return {"success": False, "error": str(exc)}
+        finally:
+            if level_token is not None:
+                reset_current_node_level(level_token)
 
     async def _execute_graph(
         self,
