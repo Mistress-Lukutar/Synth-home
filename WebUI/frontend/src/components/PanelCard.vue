@@ -86,8 +86,8 @@
               <span class="output-value">{{ outputValues[node.id] ?? '-' }}</span>
             </template>
             <template v-else-if="node.type === 'panel_text_output'">
-              <span class="control-label">{{ node.data.label || 'Status' }}</span>
-              <span class="output-value">{{ outputValues[node.id] ?? '-' }}</span>
+              <span class="control-label" :style="node.data.label_color ? { color: node.data.label_color } : undefined">{{ node.data.label || 'Status' }}</span>
+              <span class="output-value" :style="node.data.value_color ? { color: node.data.value_color } : undefined">{{ outputValues[node.id] ?? '-' }}</span>
             </template>
             <template v-else-if="node.type === 'panel_float_output'">
               <span class="control-label">{{ node.data.label || 'Value' }}</span>

@@ -519,6 +519,8 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
             config_fields=[
                 NodeConfigField(name="label", label="Label", type="text", default="Status"),
+                NodeConfigField(name="label_color", label="Label color", type="color", default="#aaaaaa"),
+                NodeConfigField(name="value_color", label="Value color", type="color", default="#00ff88"),
             ],
         ),
         NodeTypeMeta(
