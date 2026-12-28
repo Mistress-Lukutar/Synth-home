@@ -59,9 +59,9 @@ def test_registry_includes_chart_capture_nodes(auth_client):
 
 
 def test_registry_categories_reorganized(auth_client):
-    """Trigger + flow-control nodes live in `flow`; numeric logic/math in `math`."""
+    """Trigger/flow nodes live in `flow`; bool logic in `logic`; math in `math`."""
     data = auth_client.get("/api/nodes/registry").json()
-    # `flow` absorbs the old trigger and logic categories
+    # `flow` absorbs the old trigger category
     assert "flow" in data
     flow_types = {n["type"] for n in data["flow"]}
     assert {
@@ -72,13 +72,24 @@ def test_registry_categories_reorganized(auth_client):
         "flow_or",
         "flow_delay",
     } <= flow_types
-    # old categories are dissolved
-    assert "logic" not in data
+    # old `trigger` category stays dissolved
     assert "trigger" not in data
-    # `math` holds the unified node, compare and converters; math_add is gone
+    # `logic` holds the boolean nodes: text conversion, compare, not/op/switch
+    assert "logic" in data
+    logic_types = {n["type"] for n in data["logic"]}
+    assert {
+        "bool_to_text",
+        "math_compare",
+        "logic_not",
+        "logic_op",
+        "logic_switch",
+    } <= logic_types
+    # `math` holds the unified node and converters; math_add is gone,
+    # math_compare moved to `logic`
     math_types = {n["type"] for n in data.get("math", [])}
-    assert {"math", "math_compare", "convert_float_to_int", "convert_int_to_float"} <= math_types
+    assert {"math", "convert_float_to_int", "convert_int_to_float"} <= math_types
     assert "math_add" not in math_types
+    assert "math_compare" not in math_types
 
 
 def test_math_node_config(auth_client):

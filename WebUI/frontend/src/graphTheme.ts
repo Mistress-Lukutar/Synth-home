@@ -17,6 +17,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
   math: '#ff77aa',
   custom: '#ffdd55',
   network: '#5588ff',
+  logic: '#ff8844',
 }
 
 /** Data type -> port ring / edge color. Each type is unique. */
@@ -45,7 +46,8 @@ export function portColor(type: string): string {
 /**
  * Effective data type of a port. The `math` node's ports (a/b/result) follow
  * its `type` config (int/float) instead of the static registry declaration, so
- * inputs and the result stay in one numeric type.
+ * inputs and the result stay in one numeric type. `logic_switch` does the same
+ * with bool/int/float/string operands.
  */
 export function effectivePortType(
   nodeType: string,
@@ -58,6 +60,13 @@ export function effectivePortType(
     (portName === 'a' || portName === 'b' || portName === 'result')
   ) {
     return nodeData?.type === 'int' ? 'int' : 'float'
+  }
+  if (
+    nodeType === 'logic_switch' &&
+    (portName === 'a' || portName === 'b' || portName === 'result')
+  ) {
+    const t = nodeData?.type
+    return t === 'bool' || t === 'int' || t === 'float' || t === 'string' ? t : 'float'
   }
   return declared
 }

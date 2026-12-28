@@ -144,7 +144,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
         ),
         NodeTypeMeta(
             type="bool_to_text",
-            category="primitive",
+            category="logic",
             label="Bool → Text",
             description="Convert a boolean into one of two configured texts.",
             inputs=[
@@ -614,7 +614,7 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
         ),
         NodeTypeMeta(
             type="math_compare",
-            category="math",
+            category="logic",
             label="Compare",
             description="Compare two numbers (emits gt/eq/lt).",
             inputs=[
@@ -665,6 +665,80 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                 NodePortMeta(name="result", label="Result", type="float"),
             ],
             config_fields=[],
+        ),
+        # --- Logic ---------------------------------------------------------
+        # Boolean primitives: NOT, two-operand logic and a type-parameterised
+        # switch. Like `math`, the `logic_switch` ports (a/b/result) follow its
+        # `type` config (effectivePortType on the frontend), so the switched
+        # operands and the result stay in one type.
+        NodeTypeMeta(
+            type="logic_not",
+            category="logic",
+            label="Not",
+            description="Invert a boolean (1 input, 1 output).",
+            inputs=[
+                NodePortMeta(name="a", label="A", type="bool"),
+            ],
+            outputs=[
+                NodePortMeta(name="result", label="Result", type="bool"),
+            ],
+            config_fields=[],
+        ),
+        NodeTypeMeta(
+            type="logic_op",
+            category="logic",
+            label="Logic",
+            description="Boolean logic over two operands.",
+            inputs=[
+                NodePortMeta(name="a", label="A", type="bool"),
+                NodePortMeta(name="b", label="B", type="bool"),
+            ],
+            outputs=[
+                NodePortMeta(name="result", label="Result", type="bool"),
+            ],
+            config_fields=[
+                NodeConfigField(
+                    name="operation",
+                    label="Operation",
+                    type="select",
+                    default="and",
+                    options=[
+                        {"value": "and", "label": "A and B"},
+                        {"value": "or", "label": "A or B"},
+                        {"value": "xor", "label": "A xor B"},
+                        {"value": "nand", "label": "A nand B"},
+                        {"value": "nor", "label": "A nor B"},
+                    ],
+                ),
+            ],
+        ),
+        NodeTypeMeta(
+            type="logic_switch",
+            category="logic",
+            label="Switch",
+            description="Route operand A or B to the output by a bool selector.",
+            inputs=[
+                NodePortMeta(name="selector", label="Selector", type="bool"),
+                NodePortMeta(name="a", label="A", type="float"),
+                NodePortMeta(name="b", label="B", type="float"),
+            ],
+            outputs=[
+                NodePortMeta(name="result", label="Result", type="float"),
+            ],
+            config_fields=[
+                NodeConfigField(
+                    name="type",
+                    label="Operand type",
+                    type="select",
+                    default="bool",
+                    options=[
+                        {"value": "bool", "label": "Boolean"},
+                        {"value": "int", "label": "Integer"},
+                        {"value": "float", "label": "Float"},
+                        {"value": "string", "label": "String"},
+                    ],
+                ),
+            ],
         ),
         # --- Logic / Flow --------------------------------------------------
         NodeTypeMeta(

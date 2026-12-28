@@ -375,3 +375,66 @@ def test_trigger_output_cached_for_downstream_data(auth_client):
     # cnt ran exactly once (as a trigger node); txt read its cached count.
     assert _calls["count_node"] == 1
     assert state["outputs"]["_out_txt"] == "1"
+
+
+def test_logic_nodes_execute(auth_client):
+    """logic_not / logic_op / logic_switch run with correct values.
+
+    Wiring: not1 inverts sw1.value; xor(t=True, not1) -> txt_op; switch
+    (selector=sw1, a=7, b=9, type=int) -> txt_sw; text outputs fire on
+    sw1.changed.
+    """
+    r = auth_client.post("/api/panels", json={"name": "Logic Test"})
+    pid = r.json()["id"]
+    graph = {
+        "nodes": [
+            {"id": "sw1", "type": "panel_switch_input", "pos": {"x": 0, "y": 0}, "data": {}},
+            {"id": "t", "type": "const_bool", "pos": {"x": 0, "y": 0}, "data": {"value": True}},
+            {"id": "not1", "type": "logic_not", "pos": {"x": 200, "y": 0}, "data": {}},
+            {"id": "op", "type": "logic_op", "pos": {"x": 200, "y": 100}, "data": {"operation": "xor"}},
+            {"id": "ci7", "type": "const_int", "pos": {"x": 0, "y": 200}, "data": {"value": 7}},
+            {"id": "ci9", "type": "const_int", "pos": {"x": 0, "y": 300}, "data": {"value": 9}},
+            {"id": "sw", "type": "logic_switch", "pos": {"x": 200, "y": 200}, "data": {"type": "int"}},
+            {"id": "txt_not", "type": "panel_text_output", "pos": {"x": 400, "y": 0}, "data": {}},
+            {"id": "txt_op", "type": "panel_text_output", "pos": {"x": 400, "y": 100}, "data": {}},
+            {"id": "txt_sw", "type": "panel_text_output", "pos": {"x": 400, "y": 200}, "data": {}},
+        ],
+        "connections": [
+            {"id": "c1", "from": {"node": "sw1", "output": "value"}, "to": {"node": "not1", "input": "a"}},
+            {"id": "c2", "from": {"node": "t", "output": "value"}, "to": {"node": "op", "input": "a"}},
+            {"id": "c3", "from": {"node": "not1", "output": "result"}, "to": {"node": "op", "input": "b"}},
+            {"id": "c4", "from": {"node": "sw1", "output": "value"}, "to": {"node": "sw", "input": "selector"}},
+            {"id": "c5", "from": {"node": "ci7", "output": "value"}, "to": {"node": "sw", "input": "a"}},
+            {"id": "c6", "from": {"node": "ci9", "output": "value"}, "to": {"node": "sw", "input": "b"}},
+            {"id": "c7", "from": {"node": "sw1", "output": "changed"}, "to": {"node": "txt_not", "input": "trigger"}},
+            {"id": "c8", "from": {"node": "sw1", "output": "changed"}, "to": {"node": "txt_op", "input": "trigger"}},
+            {"id": "c9", "from": {"node": "sw1", "output": "changed"}, "to": {"node": "txt_sw", "input": "trigger"}},
+            {"id": "c10", "from": {"node": "not1", "output": "result"}, "to": {"node": "txt_not", "input": "value"}},
+            {"id": "c11", "from": {"node": "op", "output": "result"}, "to": {"node": "txt_op", "input": "value"}},
+            {"id": "c12", "from": {"node": "sw", "output": "result"}, "to": {"node": "txt_sw", "input": "value"}},
+        ],
+    }
+    auth_client.put(f"/api/graphs/{pid}", json=graph)
+
+    auth_client.post(f"/api/panels/{pid}/input", json={"node_id": "sw1", "value": True})
+    state = auth_client.get(f"/api/panels/{pid}/state").json()
+    # not(True) = False; xor(True, False) = True; selector True -> a = 7.
+    assert state["outputs"]["_out_txt_not"] == "False"
+    assert state["outputs"]["_out_txt_op"] == "True"
+    assert state["outputs"]["_out_txt_sw"] == "7"
+
+    auth_client.post(f"/api/panels/{pid}/input", json={"node_id": "sw1", "value": False})
+    state = auth_client.get(f"/api/panels/{pid}/state").json()
+    # sw=False: not(False) = True; xor(True, True) = False; selector False -> b = 9.
+    assert state["outputs"]["_out_txt_not"] == "True"
+    assert state["outputs"]["_out_txt_op"] == "False"
+    assert state["outputs"]["_out_txt_sw"] == "9"
+
+
+def test_logic_nodes_category(auth_client):
+    """bool_to_text, math_compare and the new logic nodes share the logic category."""
+    from app.services.node_registry import _build_builtin_catalogue
+
+    cats = {n.type: n.category for n in _build_builtin_catalogue()}
+    for t in ("bool_to_text", "math_compare", "logic_not", "logic_op", "logic_switch"):
+        assert cats[t] == "logic", t

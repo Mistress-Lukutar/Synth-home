@@ -83,3 +83,82 @@ class FlowOrExecutor(NodeExecutor):
         a = bool(inputs.get("trigger_a", False))
         b = bool(inputs.get("trigger_b", False))
         return {"trigger": a or b}
+
+
+@register_executor
+class LogicNotExecutor(NodeExecutor):
+    """Invert a boolean input (1 in, 1 out)."""
+
+    node_type = "logic_not"
+
+    async def execute(self, ctx: ExecutionContext, node, inputs):
+        a = inputs.get("a")
+        if a is None:
+            logger.warning("logic_not_missing_operand", node_id=node.id)
+            return {}
+        return {"result": not bool(a)}
+
+
+@register_executor
+class LogicOpExecutor(NodeExecutor):
+    """Boolean logic over two operands (and/or/xor/nand/nor)."""
+
+    node_type = "logic_op"
+
+    async def execute(self, ctx: ExecutionContext, node, inputs):
+        a = inputs.get("a")
+        b = inputs.get("b")
+        if a is None or b is None:
+            logger.warning("logic_op_missing_operand", node_id=node.id)
+            return {}
+        operation = str((node.data or {}).get("operation", "and"))
+        a, b = bool(a), bool(b)
+        if operation == "and":
+            result = a and b
+        elif operation == "or":
+            result = a or b
+        elif operation == "xor":
+            result = a != b
+        elif operation == "nand":
+            result = not (a and b)
+        elif operation == "nor":
+            result = not (a or b)
+        else:
+            logger.warning("logic_op_unknown_operation", node_id=node.id, operation=operation)
+            return {}
+        return {"result": result}
+
+
+@register_executor
+class LogicSwitchExecutor(NodeExecutor):
+    """Route operand A or B to the output based on a bool selector.
+
+    The ``type`` config (bool/int/float/string) coerces the switched operand;
+    the frontend types the a/b/result ports the same way (effectivePortType).
+    """
+
+    node_type = "logic_switch"
+
+    async def execute(self, ctx: ExecutionContext, node, inputs):
+        selector = inputs.get("selector")
+        if selector is None:
+            logger.warning("logic_switch_missing_selector", node_id=node.id)
+            return {}
+        operand_type = str((node.data or {}).get("type", "bool"))
+        value = inputs.get("a") if bool(selector) else inputs.get("b")
+        if value is None:
+            logger.warning("logic_switch_missing_operand", node_id=node.id, type=operand_type)
+            return {}
+        try:
+            if operand_type == "int":
+                value = int(float(value))
+            elif operand_type == "float":
+                value = float(value)
+            elif operand_type == "string":
+                value = str(value)
+            else:
+                value = bool(value)
+        except (TypeError, ValueError):
+            logger.warning("logic_switch_bad_operand", node_id=node.id, type=operand_type)
+            return {}
+        return {"result": value}
