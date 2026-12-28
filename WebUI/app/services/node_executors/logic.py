@@ -133,8 +133,9 @@ class LogicOpExecutor(NodeExecutor):
 class LogicSwitchExecutor(NodeExecutor):
     """Route operand A or B to the output based on a bool selector.
 
-    The ``type`` config (bool/int/float/string) coerces the switched operand;
-    the frontend types the a/b/result ports the same way (effectivePortType).
+    The ``type`` config (bool/int/float/string/color) coerces the switched
+    operand; the frontend types the a/b/result ports the same way
+    (effectivePortType).
     """
 
     node_type = "logic_switch"
@@ -154,7 +155,7 @@ class LogicSwitchExecutor(NodeExecutor):
                 value = int(float(value))
             elif operand_type == "float":
                 value = float(value)
-            elif operand_type == "string":
+            elif operand_type in ("string", "color"):
                 value = str(value)
             else:
                 value = bool(value)

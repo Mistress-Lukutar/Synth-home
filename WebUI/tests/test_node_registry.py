@@ -92,6 +92,19 @@ def test_registry_categories_reorganized(auth_client):
     assert "math_compare" not in math_types
 
 
+def test_logic_switch_config(auth_client):
+    """Switch exposes the operand-type selector incl. color, and its default
+    agrees with the declared port type (fresh nodes render float ports)."""
+    data = auth_client.get("/api/nodes/registry").json()
+    switch = next(n for n in data["logic"] if n["type"] == "logic_switch")
+    fields = {f["name"]: f for f in switch["config_fields"]}
+    assert {o["value"] for o in fields["type"]["options"]} == {
+        "bool", "int", "float", "string", "color",
+    }
+    assert fields["type"]["default"] == "float"
+    assert fields["type"]["default"] == switch["inputs"][1]["type"]  # port A
+
+
 def test_math_node_config(auth_client):
     """The unified Math node exposes operation and operand-type selectors."""
     data = auth_client.get("/api/nodes/registry").json()

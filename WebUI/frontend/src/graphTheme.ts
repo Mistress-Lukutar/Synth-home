@@ -66,7 +66,9 @@ export function effectivePortType(
     (portName === 'a' || portName === 'b' || portName === 'result')
   ) {
     const t = nodeData?.type
-    return t === 'bool' || t === 'int' || t === 'float' || t === 'string' ? t : 'float'
+    return t === 'bool' || t === 'int' || t === 'float' || t === 'string' || t === 'color'
+      ? t
+      : 'float'
   }
   return declared
 }

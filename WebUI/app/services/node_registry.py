@@ -730,12 +730,16 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                     name="type",
                     label="Operand type",
                     type="select",
-                    default="bool",
+                    # Must match the declared port type below: a freshly added
+                    # node has empty data, so ports render as `float` until the
+                    # user picks a type — the default has to agree with that.
+                    default="float",
                     options=[
                         {"value": "bool", "label": "Boolean"},
                         {"value": "int", "label": "Integer"},
                         {"value": "float", "label": "Float"},
                         {"value": "string", "label": "String"},
+                        {"value": "color", "label": "Color"},
                     ],
                 ),
             ],
