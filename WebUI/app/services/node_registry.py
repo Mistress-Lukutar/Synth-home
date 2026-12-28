@@ -142,6 +142,24 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                 NodeConfigField(name="color", label="Color", type="color", default="#ffffff"),
             ],
         ),
+        NodeTypeMeta(
+            type="bool_to_text",
+            category="primitive",
+            label="Bool → Text",
+            description="Convert a boolean into one of two configured texts.",
+            inputs=[
+                NodePortMeta(name="value", label="Value", type="bool"),
+            ],
+            outputs=[
+                NodePortMeta(name="text", label="Text", type="string"),
+            ],
+            config_fields=[
+                NodeConfigField(name="true_text", label="When true", type="text", default="true"),
+                NodeConfigField(
+                    name="false_text", label="When false", type="text", default="false"
+                ),
+            ],
+        ),
         # --- Device --------------------------------------------------------
         NodeTypeMeta(
             type="device_picker",
@@ -719,7 +737,6 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                 NodeConfigField(name="message", label="Message", type="text", default=""),
             ],
         ),
-
         # --- Network -------------------------------------------------------
         NodeTypeMeta(
             type="network_request",
@@ -736,10 +753,36 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                 NodePortMeta(name="response", label="Response", type="string"),
                 NodePortMeta(name="ok", label="OK", type="bool"),
                 NodePortMeta(name="status_code", label="Status", type="int"),
+                NodePortMeta(name="done", label="Done", type="trigger"),
             ],
             config_fields=[
-                NodeConfigField(name="command", label="Command", type="text", required=True, default=""),
-                NodeConfigField(name="timeout_s", label="Timeout (s)", type="number", default=10, min=1, max=120),
+                NodeConfigField(
+                    name="command", label="Command", type="text", required=True, default=""
+                ),
+                NodeConfigField(
+                    name="timeout_s", label="Timeout (s)", type="number", default=10, min=1, max=120
+                ),
+            ],
+        ),
+        NodeTypeMeta(
+            type="network_wol",
+            category="network",
+            label="Wake-on-LAN",
+            description="Send a UDP magic packet to wake a machine on the LAN.",
+            inputs=[
+                NodePortMeta(name="trigger", label="Trigger", type="trigger"),
+            ],
+            outputs=[
+                NodePortMeta(name="ok", label="OK", type="bool"),
+                NodePortMeta(name="response", label="Response", type="string"),
+            ],
+            config_fields=[
+                NodeConfigField(
+                    name="mac", label="MAC address", type="text", required=True, default=""
+                ),
+                NodeConfigField(
+                    name="port", label="Port", type="number", default=9, min=1, max=65535
+                ),
             ],
         ),
         # --- Triggers ------------------------------------------------------

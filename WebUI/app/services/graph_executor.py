@@ -67,9 +67,7 @@ class GraphExecutor:
             if graph is not None:
                 conns = await GraphConnectionRepository(session).get_for_graph(graph.id)
                 seeds = [c.target_node_id for c in conns if c.source_node_id == node_id]
-            result = await self.run(
-                panel_id, session, triggered_node_id=None, seed_node_ids=seeds
-            )
+            result = await self.run(panel_id, session, triggered_node_id=None, seed_node_ids=seeds)
         logger.info(
             "delay_branch_resumed",
             panel_id=panel_id,
@@ -276,6 +274,10 @@ class GraphExecutor:
             executed.add(current_id)
 
             outputs = await _execute_trigger_node(current_id, input_port)
+            # Cache the fresh outputs: data inputs resolved downstream (e.g. a
+            # panel widget reading this node's value port) must reuse them
+            # instead of re-running a side-effect node as a data node.
+            data_cache[current_id] = outputs
 
             # Propagate along trigger connections
             for c in connections:

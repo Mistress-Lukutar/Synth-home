@@ -10,7 +10,9 @@ Version: v1.0.0
 
 from __future__ import annotations
 
+import asyncio
 import shlex
+import socket
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -160,19 +162,26 @@ class NetworkRequestExecutor(NodeExecutor):
         """Parse the configured command, substitute keys and send the request.
 
         Outputs: ``response`` (body text), ``ok`` (HTTP 2xx), ``status_code``
-        (0 when the request never completed). Failures never raise: the node
-        reports them through ``ok``/``response`` so automations can branch.
+        (0 when the request never completed) and ``done`` (trigger — fires on
+        every run, success or failure, so downstream widgets refresh).
+        Failures never raise: the node reports them through ``ok``/``response``
+        so automations can branch.
         """
         template = str(field_value(inputs, node, "command", "") or "")
         timeout_cfg = float(field_value(inputs, node, "timeout_s", 10) or 10)
         if not template.strip():
-            return {"response": "", "ok": False, "status_code": 0}
+            return {"response": "", "ok": False, "status_code": 0, "done": True}
 
         try:
             parsed = parse_command(template)
         except CommandParseError as exc:
             logger.warning("network_command_parse_failed", error=str(exc))
-            return {"response": f"Command error: {exc}", "ok": False, "status_code": 0}
+            return {
+                "response": f"Command error: {exc}",
+                "ok": False,
+                "status_code": 0,
+                "done": True,
+            }
 
         # Placeholders resolve against the encrypted store; the error lists
         # unknown names only — secret values never reach logs or outputs.
@@ -188,6 +197,7 @@ class NetworkRequestExecutor(NodeExecutor):
                 "response": f"Unknown API key(s): {', '.join(exc.names)}",
                 "ok": False,
                 "status_code": 0,
+                "done": True,
             }
 
         timeout = parsed.timeout_s if parsed.timeout_s is not None else timeout_cfg
@@ -215,6 +225,7 @@ class NetworkRequestExecutor(NodeExecutor):
                 "response": f"Request failed: {type(exc).__name__}",
                 "ok": False,
                 "status_code": 0,
+                "done": True,
             }
 
         ok = 200 <= resp.status_code < 300
@@ -229,4 +240,60 @@ class NetworkRequestExecutor(NodeExecutor):
             "response": resp.text[:MAX_RESPONSE_CHARS],
             "ok": ok,
             "status_code": resp.status_code,
+            "done": True,
         }
+
+
+def parse_mac(raw: str) -> bytes:
+    """Parse a MAC address in any common notation into six bytes.
+
+    Accepts colon-, hyphen-, space- or dot-separated hex pairs as well as a
+    bare 12-digit hex string; case-insensitive.
+
+    Raises:
+        ValueError: If the address does not contain exactly 12 hex digits.
+    """
+    cleaned = raw.strip().replace(":", "").replace("-", "").replace(" ", "").replace(".", "")
+    if len(cleaned) != 12 or not all(c in "0123456789abcdefABCDEF" for c in cleaned):
+        raise ValueError(f"not a MAC address: {raw!r}")
+    return bytes.fromhex(cleaned)
+
+
+def _send_magic_packet(mac: bytes, port: int) -> None:
+    """Send a WoL magic packet to the LAN broadcast address.
+
+    Module-level seam so tests can capture the packet without touching the
+    network.
+    """
+    packet = b"\xff" * 6 + mac * 16
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.sendto(packet, ("255.255.255.255", port))
+
+
+@register_executor
+class NetworkWakeOnLANExecutor(NodeExecutor):
+    """Send a Wake-on-LAN magic packet when triggered."""
+
+    node_type = "network_wol"
+
+    async def execute(self, ctx: ExecutionContext, node: Any, inputs: dict[str, Any]):
+        """Emit ``ok``/``response`` after broadcasting the magic packet.
+
+        Failures (bad MAC, socket error) are reported through the outputs,
+        they never raise.
+        """
+        mac_raw = str(field_value(inputs, node, "mac", "") or "")
+        port = int(field_value(inputs, node, "port", 9) or 9)
+        try:
+            mac = parse_mac(mac_raw)
+        except ValueError as exc:
+            logger.warning("wol_invalid_mac", mac=mac_raw)
+            return {"ok": False, "response": f"Invalid MAC: {exc}"}
+        try:
+            await asyncio.to_thread(_send_magic_packet, mac, port)
+        except OSError as exc:
+            logger.warning("wol_send_failed", mac=mac_raw, error_type=type(exc).__name__)
+            return {"ok": False, "response": f"Send failed: {type(exc).__name__}"}
+        logger.info("wol_packet_sent", mac=mac_raw, port=port)
+        return {"ok": True, "response": f"Magic packet sent to {mac_raw}"}

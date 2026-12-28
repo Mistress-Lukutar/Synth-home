@@ -2,6 +2,8 @@
 
 import pytest
 
+from app.services.node_executors.base import NodeExecutor, register_executor
+
 
 @pytest.fixture
 def sample_panel_with_graph(auth_client):
@@ -130,22 +132,47 @@ def test_flow_delay_does_not_block_sibling_branch(auth_client):
     panel_id = r.json()["id"]
     graph = {
         "nodes": [
-            {"id": "sw1", "type": "panel_switch_input", "pos": {"x": 0, "y": 0},
-             "data": {"label": "S"}},
-            {"id": "la", "type": "log_message", "pos": {"x": 200, "y": 0},
-             "data": {"level": "info", "message": "immediate-branch"}},
-            {"id": "d1", "type": "flow_delay", "pos": {"x": 200, "y": 100},
-             "data": {"seconds": 0.3}},
-            {"id": "lb", "type": "log_message", "pos": {"x": 400, "y": 100},
-             "data": {"level": "info", "message": "delayed-branch"}},
+            {
+                "id": "sw1",
+                "type": "panel_switch_input",
+                "pos": {"x": 0, "y": 0},
+                "data": {"label": "S"},
+            },
+            {
+                "id": "la",
+                "type": "log_message",
+                "pos": {"x": 200, "y": 0},
+                "data": {"level": "info", "message": "immediate-branch"},
+            },
+            {
+                "id": "d1",
+                "type": "flow_delay",
+                "pos": {"x": 200, "y": 100},
+                "data": {"seconds": 0.3},
+            },
+            {
+                "id": "lb",
+                "type": "log_message",
+                "pos": {"x": 400, "y": 100},
+                "data": {"level": "info", "message": "delayed-branch"},
+            },
         ],
         "connections": [
-            {"id": "c1", "from": {"node": "sw1", "output": "changed"},
-             "to": {"node": "la", "input": "trigger"}},
-            {"id": "c2", "from": {"node": "sw1", "output": "changed"},
-             "to": {"node": "d1", "input": "trigger"}},
-            {"id": "c3", "from": {"node": "d1", "output": "done"},
-             "to": {"node": "lb", "input": "trigger"}},
+            {
+                "id": "c1",
+                "from": {"node": "sw1", "output": "changed"},
+                "to": {"node": "la", "input": "trigger"},
+            },
+            {
+                "id": "c2",
+                "from": {"node": "sw1", "output": "changed"},
+                "to": {"node": "d1", "input": "trigger"},
+            },
+            {
+                "id": "c3",
+                "from": {"node": "d1", "output": "done"},
+                "to": {"node": "lb", "input": "trigger"},
+            },
         ],
     }
     auth_client.put(f"/api/graphs/{panel_id}", json=graph)
@@ -172,17 +199,31 @@ def test_flow_or_fires_on_second_trigger_port(auth_client):
     pid = r.json()["id"]
     graph = {
         "nodes": [
-            {"id": "sw1", "type": "panel_switch_input", "pos": {"x": 0, "y": 0},
-             "data": {"label": "S"}},
+            {
+                "id": "sw1",
+                "type": "panel_switch_input",
+                "pos": {"x": 0, "y": 0},
+                "data": {"label": "S"},
+            },
             {"id": "or1", "type": "flow_or", "pos": {"x": 200, "y": 0}, "data": {}},
-            {"id": "lb", "type": "log_message", "pos": {"x": 400, "y": 0},
-             "data": {"level": "warning", "message": "or fired"}},
+            {
+                "id": "lb",
+                "type": "log_message",
+                "pos": {"x": 400, "y": 0},
+                "data": {"level": "warning", "message": "or fired"},
+            },
         ],
         "connections": [
-            {"id": "c1", "from": {"node": "sw1", "output": "changed"},
-             "to": {"node": "or1", "input": "trigger_b"}},
-            {"id": "c2", "from": {"node": "or1", "output": "trigger"},
-             "to": {"node": "lb", "input": "trigger"}},
+            {
+                "id": "c1",
+                "from": {"node": "sw1", "output": "changed"},
+                "to": {"node": "or1", "input": "trigger_b"},
+            },
+            {
+                "id": "c2",
+                "from": {"node": "or1", "output": "trigger"},
+                "to": {"node": "lb", "input": "trigger"},
+            },
         ],
     }
     auth_client.put(f"/api/graphs/{pid}", json=graph)
@@ -201,32 +242,64 @@ def test_delay_resume_does_not_rearm_delay(auth_client):
     pid = r.json()["id"]
     graph = {
         "nodes": [
-            {"id": "sw1", "type": "panel_switch_input", "pos": {"x": 0, "y": 0},
-             "data": {"label": "S"}},
-            {"id": "d1", "type": "flow_delay", "pos": {"x": 200, "y": 0},
-             "data": {"seconds": 0.2}},
-            {"id": "ct", "type": "device_set_color_temperature", "pos": {"x": 400, "y": 0},
-             "data": {"ct": 111}},
-            {"id": "gp", "type": "group_picker", "pos": {"x": 200, "y": 100},
-             "data": {"group": 1}},
-            {"id": "ramp", "type": "light_ramp", "pos": {"x": 600, "y": 0},
-             "data": {"level": 100, "from_level": 0, "transition": 1800}},
-            {"id": "lb", "type": "log_message", "pos": {"x": 400, "y": 100},
-             "data": {"level": "warning", "message": "branch done"}},
+            {
+                "id": "sw1",
+                "type": "panel_switch_input",
+                "pos": {"x": 0, "y": 0},
+                "data": {"label": "S"},
+            },
+            {"id": "d1", "type": "flow_delay", "pos": {"x": 200, "y": 0}, "data": {"seconds": 0.2}},
+            {
+                "id": "ct",
+                "type": "device_set_color_temperature",
+                "pos": {"x": 400, "y": 0},
+                "data": {"ct": 111},
+            },
+            {"id": "gp", "type": "group_picker", "pos": {"x": 200, "y": 100}, "data": {"group": 1}},
+            {
+                "id": "ramp",
+                "type": "light_ramp",
+                "pos": {"x": 600, "y": 0},
+                "data": {"level": 100, "from_level": 0, "transition": 1800},
+            },
+            {
+                "id": "lb",
+                "type": "log_message",
+                "pos": {"x": 400, "y": 100},
+                "data": {"level": "warning", "message": "branch done"},
+            },
         ],
         "connections": [
-            {"id": "c1", "from": {"node": "sw1", "output": "changed"},
-             "to": {"node": "d1", "input": "trigger"}},
-            {"id": "c2", "from": {"node": "d1", "output": "done"},
-             "to": {"node": "ct", "input": "trigger"}},
-            {"id": "c3", "from": {"node": "d1", "output": "done"},
-             "to": {"node": "lb", "input": "trigger"}},
-            {"id": "c4", "from": {"node": "d1", "output": "done"},
-             "to": {"node": "ramp", "input": "trigger"}},
-            {"id": "c5", "from": {"node": "gp", "output": "group"},
-             "to": {"node": "ct", "input": "device"}},
-            {"id": "c6", "from": {"node": "ct", "output": "device"},
-             "to": {"node": "ramp", "input": "device"}},
+            {
+                "id": "c1",
+                "from": {"node": "sw1", "output": "changed"},
+                "to": {"node": "d1", "input": "trigger"},
+            },
+            {
+                "id": "c2",
+                "from": {"node": "d1", "output": "done"},
+                "to": {"node": "ct", "input": "trigger"},
+            },
+            {
+                "id": "c3",
+                "from": {"node": "d1", "output": "done"},
+                "to": {"node": "lb", "input": "trigger"},
+            },
+            {
+                "id": "c4",
+                "from": {"node": "d1", "output": "done"},
+                "to": {"node": "ramp", "input": "trigger"},
+            },
+            {
+                "id": "c5",
+                "from": {"node": "gp", "output": "group"},
+                "to": {"node": "ct", "input": "device"},
+            },
+            {
+                "id": "c6",
+                "from": {"node": "ct", "output": "device"},
+                "to": {"node": "ramp", "input": "device"},
+            },
         ],
     }
     auth_client.put(f"/api/graphs/{pid}", json=graph)
@@ -240,3 +313,65 @@ def test_delay_resume_does_not_rearm_delay(auth_client):
     # One branch execution, no re-arming loop.
     assert n_lb == 1
     assert n_lb_after == n_lb
+
+
+# ---------------------------------------------------------------------------
+# Trigger-output cache
+# ---------------------------------------------------------------------------
+
+_calls = {"count_node": 0}
+
+
+@register_executor
+class _CountingExecutor(NodeExecutor):
+    """Test node: counts its executions, emits count + a done trigger."""
+
+    node_type = "test_counting_node"
+
+    async def execute(self, ctx, node, inputs):
+        _calls["count_node"] += 1
+        return {"count": _calls["count_node"], "done": True}
+
+
+def test_trigger_output_cached_for_downstream_data(auth_client):
+    """A data input resolved from an already-executed trigger node must reuse
+    the cached outputs instead of re-running the node (no double side effect).
+    """
+    _calls["count_node"] = 0
+    r = auth_client.post("/api/panels", json={"name": "Cache Graph"})
+    pid = r.json()["id"]
+    graph = {
+        "nodes": [
+            {"id": "sw1", "type": "panel_switch_input", "pos": {"x": 0, "y": 0}, "data": {}},
+            {"id": "cnt", "type": "test_counting_node", "pos": {"x": 200, "y": 0}, "data": {}},
+            {
+                "id": "txt",
+                "type": "panel_text_output",
+                "pos": {"x": 400, "y": 0},
+                "data": {"label": "Status"},
+            },
+        ],
+        "connections": [
+            {
+                "id": "c1",
+                "from": {"node": "sw1", "output": "changed"},
+                "to": {"node": "cnt", "input": "trigger"},
+            },
+            {
+                "id": "c2",
+                "from": {"node": "sw1", "output": "changed"},
+                "to": {"node": "txt", "input": "trigger"},
+            },
+            {
+                "id": "c3",
+                "from": {"node": "cnt", "output": "count"},
+                "to": {"node": "txt", "input": "value"},
+            },
+        ],
+    }
+    auth_client.put(f"/api/graphs/{pid}", json=graph)
+    auth_client.post(f"/api/panels/{pid}/input", json={"node_id": "sw1", "value": True})
+    state = auth_client.get(f"/api/panels/{pid}/state").json()
+    # cnt ran exactly once (as a trigger node); txt read its cached count.
+    assert _calls["count_node"] == 1
+    assert state["outputs"]["_out_txt"] == "1"

@@ -145,9 +145,19 @@ Local-network automation over HTTP, driven by graph triggers.
 - **Node `network_request`** (category `network`): input `trigger`; config
   `command` (curl-like text) + `timeout_s` (default 10). Outputs:
   `response` (body text, truncated at 64 Ki chars), `ok` (bool — HTTP 2xx),
-  `status_code` (int, 0 when the request never completed). Failures are
-  reported through `ok`/`response`, they never raise, so automations can
-  branch on them.
+  `status_code` (int, 0 when the request never completed) and `done`
+  (trigger — fires on every run, success or failure, so panel widgets can
+  refresh after a request). Failures are reported through `ok`/`response`,
+  they never raise, so automations can branch on them.
+- **Node `network_wol`** (category `network`): input `trigger`; config
+  `mac` (any common MAC notation) + `port` (default 9). Sends a UDP WoL
+  magic packet to `255.255.255.255`; outputs `ok`/`response`.
+- **Node `bool_to_text`** (category `primitive`): bool input → `text` output
+  via the `true_text`/`false_text` config fields — used to feed status
+  widgets (e.g. Online/Offline) from a request's `ok`.
+- **Engine note:** the BFS caches trigger-node outputs in the data cache,
+  so a data input resolved from an already-executed trigger node reuses the
+  fresh value instead of re-running the node (no doubled side effects).
 - **Command syntax:** parsed in-process with `shlex` — no shell is involved.
   Optional leading `curl`; supported flags: `-X/--request`, `-H/--header`,
   `-d/--data` (+`--data-raw`/`--data-binary`, multiple values joined with

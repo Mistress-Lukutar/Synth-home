@@ -8,7 +8,11 @@ import pytest
 from app.services.api_key_store import ApiKeyNotFound, api_key_store
 from app.services.node_executors import network as network_mod
 from app.services.node_executors.base import NODE_EXECUTORS
-from app.services.node_executors.network import CommandParseError, parse_command
+from app.services.node_executors.network import (
+    CommandParseError,
+    parse_command,
+    parse_mac,
+)
 from app.services.node_registry import create_node_registry
 
 
@@ -93,7 +97,7 @@ async def test_executor_success(monkeypatch, clean_keys):
     executor = NODE_EXECUTORS["network_request"]
     node = SimpleNamespace(data={"command": "curl http://dev/status", "timeout_s": 5})
     result = await executor.execute(None, node, {})
-    assert result == {"response": "OK", "ok": True, "status_code": 200}
+    assert result == {"response": "OK", "ok": True, "status_code": 200, "done": True}
 
 
 async def test_executor_http_error_status(monkeypatch, clean_keys):
@@ -123,7 +127,7 @@ async def test_executor_empty_command(clean_keys):
     executor = NODE_EXECUTORS["network_request"]
     node = SimpleNamespace(data={"command": ""})
     result = await executor.execute(None, node, {})
-    assert result == {"response": "", "ok": False, "status_code": 0}
+    assert result == {"response": "", "ok": False, "status_code": 0, "done": True}
 
 
 async def test_executor_bad_command(clean_keys):
@@ -171,5 +175,81 @@ def test_node_registered_in_registry():
     meta = registry.get("network_request")
     assert meta is not None
     assert meta.category == "network"
-    assert {o.name for o in meta.outputs} == {"response", "ok", "status_code"}
+    assert {o.name for o in meta.outputs} == {"response", "ok", "status_code", "done"}
     assert {f.name for f in meta.config_fields} == {"command", "timeout_s"}
+    wol = registry.get("network_wol")
+    assert wol is not None
+    assert {o.name for o in wol.outputs} == {"ok", "response"}
+    b2t = registry.get("bool_to_text")
+    assert b2t is not None
+    assert {o.name for o in b2t.outputs} == {"text"}
+
+
+# ---------------------------------------------------------------------------
+# Wake-on-LAN node
+# ---------------------------------------------------------------------------
+
+
+def test_parse_mac_notations():
+    expected = bytes.fromhex("a0b339ef5745")
+    assert parse_mac("a0:b3:39:ef:57:45") == expected
+    assert parse_mac("A0-B3-39-EF-57-45") == expected
+    assert parse_mac("a0 b3 39 ef 57 45") == expected
+    assert parse_mac("a0b339ef5745") == expected
+
+
+def test_parse_mac_invalid():
+    with pytest.raises(ValueError):
+        parse_mac("zz:zz")
+    with pytest.raises(ValueError):
+        parse_mac("")
+
+
+async def test_wol_executor_sends_packet(monkeypatch):
+    sent: dict = {}
+
+    def _capture(mac, port):
+        sent["mac"] = mac
+        sent["port"] = port
+
+    monkeypatch.setattr(network_mod, "_send_magic_packet", _capture)
+    executor = NODE_EXECUTORS["network_wol"]
+    node = SimpleNamespace(data={"mac": "a0:b3:39:ef:57:45", "port": 9})
+    result = await executor.execute(None, node, {})
+    assert result["ok"] is True
+    assert sent == {"mac": bytes.fromhex("a0b339ef5745"), "port": 9}
+
+
+async def test_wol_executor_invalid_mac():
+    executor = NODE_EXECUTORS["network_wol"]
+    node = SimpleNamespace(data={"mac": "bad-mac"})
+    result = await executor.execute(None, node, {})
+    assert result["ok"] is False
+    assert "Invalid MAC" in result["response"]
+
+
+async def test_wol_executor_send_error(monkeypatch):
+    def _fail(mac, port):
+        raise OSError("network down")
+
+    monkeypatch.setattr(network_mod, "_send_magic_packet", _fail)
+    executor = NODE_EXECUTORS["network_wol"]
+    node = SimpleNamespace(data={"mac": "a0:b3:39:ef:57:45"})
+    result = await executor.execute(None, node, {})
+    assert result["ok"] is False
+    assert "OSError" in result["response"]
+
+
+# ---------------------------------------------------------------------------
+# bool_to_text node
+# ---------------------------------------------------------------------------
+
+
+async def test_bool_to_text_maps_both_branches():
+    executor = NODE_EXECUTORS["bool_to_text"]
+    node = SimpleNamespace(data={"true_text": "Online", "false_text": "Offline"})
+    assert (await executor.execute(None, node, {"value": True}))["text"] == "Online"
+    assert (await executor.execute(None, node, {"value": False}))["text"] == "Offline"
+    # Defaults when the texts are not configured.
+    node_plain = SimpleNamespace(data={})
+    assert (await executor.execute(None, node_plain, {"value": True}))["text"] == "true"
