@@ -102,6 +102,22 @@ export interface HubInfo {
 }
 export const getHubInfo = () => api<HubInfo>('/api/hub')
 
+// Coordinator host resource stats (live monitor in Settings)
+export interface HubStats {
+  cpu_percent: number | null
+  load_avg: number[] | null
+  cores: number | null
+  ram_total_mb: number | null
+  ram_used_mb: number | null
+  ram_available_mb: number | null
+  disk_total_mb: number | null
+  disk_used_mb: number | null
+  disk_free_mb: number | null
+  temps: { name: string; c: number }[]
+  uptime_s: number | null
+}
+export const getHubStats = () => api<HubStats>('/api/hub/stats')
+
 // Logs (backend application log capture, mirrors the host journal)
 export interface LogRecord {
   ts: number

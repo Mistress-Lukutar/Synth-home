@@ -69,6 +69,30 @@
               <div class="kv"><span class="k">Uptime</span><span class="v">{{ fmtUptime(hubInfo?.uptime_s) }}</span></div>
             </div>
 
+            <!-- Hub / Live monitor -->
+            <div v-if="inCat(cat, 'hub-monitor')" id="set-hub-monitor" class="setting-block">
+              <div class="setting-label">Live monitor</div>
+              <div class="setting-hint">
+                Coordinator host (Raspberry Pi) resource load, refreshed every 5 s.
+              </div>
+              <div v-if="meters.length" class="monitor">
+                <div v-for="m in meters" :key="m.name" class="meter">
+                  <div class="meter-head">
+                    <span class="meter-name">{{ m.name }}</span>
+                    <span class="meter-val">{{ m.value }}</span>
+                  </div>
+                  <div class="meter-track">
+                    <div class="meter-fill" :class="m.tone" :style="{ width: m.pct + '%' }"></div>
+                  </div>
+                </div>
+                <div class="monitor-sub">
+                  load {{ loadLabel }} · {{ stats?.cores ?? '-' }} cores · host uptime
+                  {{ fmtUptime(stats?.uptime_s) }}
+                </div>
+              </div>
+              <p v-else class="setting-hint">No host stats available.</p>
+            </div>
+
             <!-- Commands / Transition -->
             <div v-if="inCat(cat, 'cmd-transition')" id="set-cmd-transition" class="setting-block">
               <div class="setting-label">Transition</div>
@@ -309,6 +333,11 @@ const tree: TreeCat[] = [
       { id: 'hub-network', title: 'Network', haystack: 'devices channel network zigbee' },
       { id: 'hub-software', title: 'Software', haystack: 'zigbee2mqtt coordinator version firmware zboss' },
       { id: 'hub-uptime', title: 'Uptime', haystack: 'uptime' },
+      {
+        id: 'hub-monitor',
+        title: 'Live monitor',
+        haystack: 'live monitor cpu ram memory disk temperature load coordinator host raspberry system',
+      },
     ],
   },
   {
@@ -426,13 +455,95 @@ async function loadHubInfo() {
   }
 }
 
+/* ---- Live monitor (coordinator host stats) ---- */
+const stats = ref<api.HubStats | null>(null)
+let statsTimer: ReturnType<typeof setInterval> | null = null
+
+async function loadStats() {
+  try {
+    stats.value = await api.getHubStats()
+  } catch {
+    /* keep last snapshot; panel stays readable */
+  }
+}
+
+interface Meter {
+  name: string
+  value: string
+  pct: number
+  tone: 'ok' | 'warn' | 'bad'
+}
+
+function gib(mb: number | null): string {
+  return mb == null ? '-' : (mb / 1024).toFixed(1)
+}
+
+function clampPct(pct: number): number {
+  return Math.max(0, Math.min(100, pct))
+}
+
+function tone(pct: number): 'ok' | 'warn' | 'bad' {
+  return pct >= 90 ? 'bad' : pct >= 75 ? 'warn' : 'ok'
+}
+
+const meters = computed<Meter[]>(() => {
+  const s = stats.value
+  if (!s) return []
+  const out: Meter[] = []
+  if (s.cpu_percent != null) {
+    out.push({
+      name: 'CPU',
+      value: `${s.cpu_percent.toFixed(0)}%`,
+      pct: clampPct(s.cpu_percent),
+      tone: tone(s.cpu_percent),
+    })
+  }
+  if (s.ram_total_mb) {
+    const used = s.ram_used_mb ?? 0
+    const pct = (used / s.ram_total_mb) * 100
+    out.push({
+      name: 'RAM',
+      value: `${gib(used)} / ${gib(s.ram_total_mb)} GiB`,
+      pct: clampPct(pct),
+      tone: tone(pct),
+    })
+  }
+  if (s.disk_total_mb) {
+    const free = s.disk_free_mb ?? 0
+    const pct = (free / s.disk_total_mb) * 100
+    out.push({
+      name: 'Disk free',
+      value: `${gib(free)} / ${gib(s.disk_total_mb)} GiB`,
+      pct: clampPct(pct),
+      tone: pct <= 10 ? 'bad' : pct <= 20 ? 'warn' : 'ok',
+    })
+  }
+  const temp = s.temps && s.temps.length ? Math.max(...s.temps.map((t) => t.c)) : null
+  if (temp != null) {
+    out.push({
+      name: 'Temperature',
+      value: `${temp.toFixed(1)} °C`,
+      pct: clampPct(temp),
+      tone: tone(temp),
+    })
+  }
+  return out
+})
+
+const loadLabel = computed(() =>
+  stats.value?.load_avg ? stats.value.load_avg.map((v) => v.toFixed(2)).join(' / ') : '-',
+)
+
 onMounted(() => {
   loadHubInfo()
   hubTimer = setInterval(loadHubInfo, 30000)
+  loadStats()
+  statsTimer = setInterval(loadStats, 5000)
 })
 
 onUnmounted(() => {
   if (hubTimer) clearInterval(hubTimer)
+  if (statsTimer) clearInterval(statsTimer)
 })
 
 /* ---- Commands settings ---- */
@@ -891,6 +1002,33 @@ onMounted(loadApiKeys)
 .pw-form { display: flex; flex-direction: column; gap: 10px; max-width: 480px; }
 
 .api-key-row-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+/* Live monitor meters (Settings > Hub > Live monitor) */
+.monitor { display: flex; flex-direction: column; gap: 10px; max-width: 480px; }
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.85rem;
+  margin-bottom: 4px;
+}
+.meter-name { color: #ccc; }
+.meter-val { color: #fff; font-weight: 600; }
+.meter-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: #00ff88;
+  transition: width 0.4s;
+}
+.meter-fill.warn { background: #ffbb33; }
+.meter-fill.bad { background: #ff4444; }
+.monitor-sub { color: #888; font-size: 0.75rem; }
 
 .log-level-row {
   display: flex;
