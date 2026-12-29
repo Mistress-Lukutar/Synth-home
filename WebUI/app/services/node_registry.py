@@ -666,6 +666,19 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
             ],
             config_fields=[],
         ),
+        NodeTypeMeta(
+            type="random_int",
+            category="math",
+            label="Random Int",
+            description="Random integer in [min, max]; re-drawn on every execution.",
+            outputs=[
+                NodePortMeta(name="value", label="Value", type="int"),
+            ],
+            config_fields=[
+                NodeConfigField(name="min", label="Min", type="number", default=0),
+                NodeConfigField(name="max", label="Max", type="number", default=255),
+            ],
+        ),
         # --- Logic ---------------------------------------------------------
         # Boolean primitives: NOT, two-operand logic and a type-parameterised
         # switch. Like `math`, the `logic_switch` ports (a/b/result) follow its

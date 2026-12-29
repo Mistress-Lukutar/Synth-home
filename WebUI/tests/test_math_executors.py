@@ -7,6 +7,7 @@ from app.services.node_executors.math import (
     ConvertToFloatExecutor,
     ConvertToIntExecutor,
     MathExecutor,
+    RandomIntExecutor,
 )
 
 
@@ -86,3 +87,24 @@ async def test_convert_int_to_float() -> None:
         _ctx(), _node("convert_int_to_float", {}), {"value": 5}
     )
     assert out == {"result": 5.0}
+
+
+async def test_random_int_within_configured_range() -> None:
+    out = await RandomIntExecutor().execute(
+        _ctx(), _node("random_int", {"min": 5, "max": 7}), {}
+    )
+    assert 5 <= out["value"] <= 7
+
+
+async def test_random_int_swaps_reversed_bounds() -> None:
+    out = await RandomIntExecutor().execute(
+        _ctx(), _node("random_int", {"min": 9, "max": 2}), {}
+    )
+    assert 2 <= out["value"] <= 9
+
+
+async def test_random_int_uses_connected_bounds() -> None:
+    out = await RandomIntExecutor().execute(
+        _ctx(), _node("random_int", {"min": 0, "max": 255}), {"field:min": 10, "field:max": 12}
+    )
+    assert 10 <= out["value"] <= 12

@@ -9,10 +9,11 @@ Version: v1.0.0
 from __future__ import annotations
 
 import math
+import random
 
 import structlog
 
-from app.services.node_executors.base import NodeExecutor, register_executor
+from app.services.node_executors.base import NodeExecutor, field_value, register_executor
 
 logger = structlog.get_logger(__name__)
 
@@ -124,3 +125,24 @@ class ConvertToFloatExecutor(NodeExecutor):
             logger.warning("convert_to_float_bad_value", node_id=node.id)
             return {}
         return {"result": float(value)}
+
+
+@register_executor
+class RandomIntExecutor(NodeExecutor):
+    """Random integer within [min, max], re-drawn on every graph execution.
+
+    Bounds come from the config fields (or value-socket connections) and are
+    swapped when reversed, so ``min: 9, max: 2`` behaves like ``2..9``.
+    """
+
+    node_type = "random_int"
+
+    async def execute(self, ctx, node, inputs):
+        lo = _coerce(field_value(inputs, node, "min", 0), int)
+        hi = _coerce(field_value(inputs, node, "max", 255), int)
+        if lo is None or hi is None:
+            logger.warning("random_int_bad_bounds", node_id=node.id)
+            return {}
+        if lo > hi:
+            lo, hi = hi, lo
+        return {"value": random.randint(lo, hi)}
