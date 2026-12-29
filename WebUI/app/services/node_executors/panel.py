@@ -20,9 +20,17 @@ class PanelIntInputExecutor(NodeExecutor):
     node_type = "panel_int_input"
 
     async def execute(self, ctx: ExecutionContext, node, inputs):
-        value = 0
+        # Untouched sliders read from the optional ``default`` config field
+        # (panel state is in-memory only and starts empty after a restart).
+        default = 0
+        if node.data:
+            try:
+                default = int(node.data.get("default", 0))
+            except (TypeError, ValueError):
+                default = 0
+        value = default
         if ctx.panel_state_service is not None:
-            value = ctx.panel_state_service.get_input_value(ctx.panel_id, node.id, 0)
+            value = ctx.panel_state_service.get_input_value(ctx.panel_id, node.id, default)
         triggered = ctx.triggered_node_id == node.id
         return {"value": int(value), "changed": triggered}
 

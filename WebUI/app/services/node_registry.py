@@ -462,6 +462,12 @@ def _build_builtin_catalogue() -> list[NodeTypeMeta]:
                 NodeConfigField(name="label", label="Label", type="text", default="Value"),
                 NodeConfigField(name="min", label="Min", type="number", default=0),
                 NodeConfigField(name="max", label="Max", type="number", default=255),
+                NodeConfigField(
+                    name="default",
+                    label="Default",
+                    type="number",
+                    default=0,
+                ),
             ],
         ),
         NodeTypeMeta(
