@@ -4,8 +4,8 @@ Brief:  Settings router: runtime-tunable defaults (transition seconds,
         Z2M availability timeout) persisted in SystemSetting and applied
         live (transition via module global, availability via Z2M options).
 Author: Mistress-Lukutar
-Date:   2026-12-25
-Version: v0.2.0
+Date:   2026-12-29
+Version: v0.2.1
 '''
 
 import json
@@ -20,9 +20,10 @@ from app.config import get_settings as get_app_settings
 from app.db import async_session
 from app.dependencies import get_hub_service
 from app.models.db_models import SystemSetting
-from app.services import z2m_client
-from app.services import log_stream
+from app.services import log_stream, z2m_client
 from app.services.hub_service import HubService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -179,8 +180,8 @@ async def update_settings(
         # the next WebUI start (which re-applies the persisted value).
         try:
             await service.set_availability_timeout(body.availability_timeout_min)
-        except Exception:  # noqa: BLE001 - persistence matters more than the hot apply
-            pass
+        except Exception:  # persistence matters more than the hot apply
+            logger.exception("availability_hot_apply_failed")
     if body.log_settings is not None:
         await _write_value(LOG_SETTINGS_KEY, body.log_settings.model_dump_json())
         apply_log_settings(body.log_settings)

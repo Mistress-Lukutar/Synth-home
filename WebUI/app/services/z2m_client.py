@@ -6,8 +6,8 @@ Brief:  MQTT transport for Zigbee2MQTT (zboss NCP on ESP32-C6). Replaces the
         device_joined/left) so HubService, DeviceStateManager, routers, SSE
         and the frontend keep working unchanged.
 Author: Mistress-Lukutar
-Date:   2026-12-25
-Version: v0.1.0
+Date:   2026-12-29
+Version: v0.2.1
 '''
 
 from __future__ import annotations
@@ -527,8 +527,8 @@ class Z2mClient:
                 add(0x0300, 0x0000, int(color["h"]))
                 add(0x0300, 0x0001, int(color["s"]))
             elif "x" in color and "y" in color:
-                add(0x0300, 0x0003, int(round(float(color["x"]) * 65535)))
-                add(0x0300, 0x0004, int(round(float(color["y"]) * 65535)))
+                add(0x0300, 0x0003, round(float(color["x"]) * 65535))
+                add(0x0300, 0x0004, round(float(color["y"]) * 65535))
 
         power = state.get("power")
         if isinstance(power, (int, float)) and power != previous.get("power"):
@@ -537,17 +537,17 @@ class Z2mClient:
 
         voltage = state.get("voltage")
         if isinstance(voltage, (int, float)) and voltage != previous.get("voltage"):
-            add(0x0B04, 0x0505, int(round(float(voltage))))
+            add(0x0B04, 0x0505, round(float(voltage)))
 
         current = state.get("current")
         if isinstance(current, (int, float)) and current != previous.get("current"):
             # RMS current attribute 0x0508 travels in milliamps.
-            add(0x0B04, 0x0508, int(round(float(current) * 1000)))
+            add(0x0B04, 0x0508, round(float(current) * 1000))
 
         energy = state.get("energy")
         if isinstance(energy, (int, float)) and energy != previous.get("energy"):
             # Metering current summation attribute 0x0000 travels in Wh.
-            add(0x0702, 0x0000, int(round(float(energy) * 1000)))
+            add(0x0702, 0x0000, round(float(energy) * 1000))
 
         temperature = state.get("device_temperature")
         if isinstance(temperature, (int, float)) and temperature != previous.get(
@@ -570,7 +570,7 @@ class Z2mClient:
             return
         try:
             self._on_message(data)
-        except Exception:  # noqa: BLE001 - a bad consumer must not kill the loop
+        except Exception:
             logger.exception("z2m_on_message_failed")
 
     # ------------------------------------------------------------------

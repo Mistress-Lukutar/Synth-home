@@ -71,7 +71,7 @@ class FlowDelayExecutor(NodeExecutor):
             return
         try:
             await hook(panel_id, node_id)
-        except Exception:  # noqa: BLE001 - a failed resume must not kill the task silently
+        except Exception:
             logger.exception("flow_delay_resume_failed", panel_id=panel_id, node_id=node_id)
 
 

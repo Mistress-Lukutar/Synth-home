@@ -5,8 +5,6 @@ import re
 from pydantic import BaseModel, Field, field_validator
 
 
-
-
 class CommandRequest(BaseModel):
     action: str = Field(
         default="toggle", description="Command action: on, off, toggle, level, color"
