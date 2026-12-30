@@ -185,3 +185,37 @@ def test_export_panel(auth_client, sample_panel):
     assert data["_format"] == "zigbeehub_panel"
     assert "panel" in data
     assert data["panel"]["name"] == "Test Panel"
+
+
+def test_create_panel_defaults_to_graph_type(auth_client):
+    response = auth_client.post("/api/panels", json={"name": "Type Check"})
+    assert response.status_code == 200
+    assert response.json()["panel_type"] == "graph"
+
+
+def test_create_devices_panel(auth_client):
+    response = auth_client.post(
+        "/api/panels", json={"name": "All Devices", "panel_type": "devices"}
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["panel_type"] == "devices"
+    # Device panels still get the auto-created empty graph (parity with graph
+    # panels; the frontend simply never reads it for this type).
+    response = auth_client.get(f"/api/graphs/{data['id']}")
+    assert response.status_code == 200
+
+
+def test_update_panel_type(auth_client, sample_panel):
+    response = auth_client.patch(
+        f"/api/panels/{sample_panel}", json={"panel_type": "devices"}
+    )
+    assert response.status_code == 200
+    assert response.json()["panel_type"] == "devices"
+
+
+def test_create_panel_invalid_type(auth_client):
+    response = auth_client.post(
+        "/api/panels", json={"name": "Bad", "panel_type": "widgets"}
+    )
+    assert response.status_code == 422

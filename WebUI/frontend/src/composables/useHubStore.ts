@@ -22,6 +22,8 @@ export interface Panel {
   sort_order: number
   collapsed: boolean
   layout?: Record<string, any>
+  /** "graph" = node-graph widgets, "devices" = resizable device-card grid. */
+  panel_type: 'graph' | 'devices'
   created_at?: string
   updated_at?: string
 }

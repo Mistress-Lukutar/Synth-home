@@ -25,7 +25,16 @@
       </template>
     </div>
     <div class="panel-body">
-      <div v-if="loading" class="panel-loading">Loading…</div>
+      <!-- Devices panel: the Devices-tab card grid, adapted to the panel box
+           (scrollable, auto-fill columns). Edit mode freezes interaction so
+           drags reach the canvas move/resize gestures. -->
+      <div v-if="isDevices" class="device-grid">
+        <div v-if="store.state.devices.length === 0" class="device-empty">
+          {{ store.state.isConnected ? 'No devices found' : 'Not connected' }}
+        </div>
+        <DeviceCard v-for="d in store.state.devices" :key="d.ieee" :device="d" />
+      </div>
+      <div v-else-if="loading" class="panel-loading">Loading…</div>
       <div v-else-if="uiNodes.length === 0" class="panel-placeholder">
         <span class="placeholder-icon">◈</span>
         <span class="placeholder-text">No UI nodes in graph</span>
@@ -149,6 +158,7 @@ import type { Panel } from '../composables/useHubStore'
 import { useHubStore } from '../composables/useHubStore'
 import { useCustomWidgets } from '../composables/useCustomWidgets'
 import { orderForFlow } from './dashboard/flow'
+import DeviceCard from './DeviceCard.vue'
 import * as api from '../api'
 
 interface GraphNode {
@@ -192,6 +202,9 @@ const emit = defineEmits<{
 const store = useHubStore()
 const dash = useDashboard()
 const cw = useCustomWidgets()
+
+/** Devices panels render the device-card grid instead of graph widgets. */
+const isDevices = computed(() => props.panel.panel_type === 'devices')
 const editingName = ref(false)
 const nameEdit = ref('')
 const nameInput = ref<HTMLInputElement | null>(null)
@@ -276,6 +289,11 @@ function buildLayouts(): void {
 watch(() => cw.state.manifests, () => buildLayouts())
 
 onMounted(async () => {
+  if (isDevices.value) {
+    // Device panels have no graph; the card grid reads the hub store.
+    loading.value = false
+    return
+  }
   try {
     const graph = await api.getGraph(props.panel.id)
     graphNodes.value = graph.nodes || []
@@ -295,7 +313,9 @@ onMounted(async () => {
 // Graph edits from the properties sidebar (or the node editor) persist to the
 // server; reload nodes + layouts when graphTick bumps so the canvas reflects
 // them without a page refresh. Reloads never emit, so no feedback loop.
-watch(() => dash.state.graphTick, () => void reloadGraph())
+watch(() => dash.state.graphTick, () => {
+  if (!isDevices.value) void reloadGraph()
+})
 
 async function reloadGraph(): Promise<void> {
   try {
@@ -746,6 +766,40 @@ function onWidgetHandleUp(e: PointerEvent): void {
   color: #666;
   font-size: 0.85rem;
   padding: 20px;
+}
+
+/* Devices panel body: the Devices-page card grid inside the panel box.
+ * Scrolls vertically; columns adapt to the panel width. */
+.device-grid {
+  height: 100%;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  align-content: start;
+  padding: 2px;
+}
+.device-grid .device-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  color: #666;
+  padding: 30px;
+  font-style: italic;
+}
+/* Edit mode drags the panel, disabled panels take no input (view mode). */
+.panel-card.editing .device-grid,
+.panel-card.disabled .device-grid {
+  pointer-events: none;
+}
+/* Flow mode (compact view): the grid takes the whole line and sizes itself. */
+.panel-card.flow .device-grid {
+  flex: 1 1 100%;
+  height: auto;
+  overflow: visible;
+  grid-template-columns: 1fr;
+}
+@media (max-width: 768px) {
+  .device-grid { grid-template-columns: 1fr; }
 }
 
 .panel-placeholder {

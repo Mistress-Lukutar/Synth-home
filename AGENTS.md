@@ -230,6 +230,13 @@ persist to the graph node `data.layout`. The Edit/View toggle switches
 between interacting with panels and moving/resizing them; in edit mode a
 properties sidebar edits the selected panel or widget.
 
+Panels come in two `Panel.panel_type` flavours (migration `e5f2a9c47b13`):
+`graph` (default) renders the node-graph widgets, `devices` renders the
+Devices-tab `DeviceCard` grid inside the panel box (scrollable auto-fill
+columns, frozen in edit/disabled modes, single column in compact view).
+The toolbar offers `+ Graph Panel` / `+ Devices Panel`; the properties
+sidebar hides graph editing for devices panels.
+
 View mode adapts to narrow viewports without touching the stored layouts.
 At or below 768 px (the app-wide mobile breakpoint, `COMPACT_MAX_WIDTH_PX`
 in `useDashboard.ts`) the canvas becomes one full-width column: panels stack

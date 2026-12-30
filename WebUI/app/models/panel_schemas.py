@@ -23,6 +23,7 @@ class PanelCreate(BaseModel):
     sort_order: int = 0
     collapsed: bool = False
     layout: PanelLayout = Field(default_factory=PanelLayout)
+    panel_type: Literal["graph", "devices"] = "graph"
 
 
 class PanelUpdate(BaseModel):
@@ -31,6 +32,7 @@ class PanelUpdate(BaseModel):
     sort_order: int | None = None
     collapsed: bool | None = None
     layout: PanelLayout | None = None
+    panel_type: Literal["graph", "devices"] | None = None
 
 
 class PanelOut(BaseModel):
@@ -40,6 +42,7 @@ class PanelOut(BaseModel):
     sort_order: int
     collapsed: bool
     layout: dict | None
+    panel_type: str
     created_at: datetime
     updated_at: datetime | None = None
 

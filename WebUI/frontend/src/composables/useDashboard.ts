@@ -262,13 +262,14 @@ async function setWidgetData(
 /* ---- panel CRUD ---- */
 
 /** Create a panel at the first free slot; selects it. Returns its id. */
-async function createPanel(name: string): Promise<number | null> {
+async function createPanel(name: string, panelType: 'graph' | 'devices' = 'graph'): Promise<number | null> {
   const box = findFreeSlot()
   const created = await api.createPanel({
     name,
     is_enabled: true,
     sort_order: sortedPanels.value.length,
     layout: { ...box },
+    panel_type: panelType,
   })
   await hub.loadPanels()
   const id: number | null = created?.id ?? null

@@ -14,6 +14,7 @@
     <!-- ================= Panel selection ================= -->
     <template v-if="panelSel">
       <div class="props-title">Panel</div>
+      <span class="type-badge">{{ panelSel.panel_type }}</span>
       <label class="field">
         <span>Name</span>
         <input
@@ -48,7 +49,14 @@
       </div>
       <div class="btn-row">
         <button class="btn btn-secondary btn-small" @click="onBringToFront">Bring to front</button>
-        <button class="btn btn-secondary btn-small" @click="onEditGraph">Edit graph…</button>
+        <!-- Device panels render the device grid; they have no graph to edit. -->
+        <button
+          v-if="panelSel.panel_type !== 'devices'"
+          class="btn btn-secondary btn-small"
+          @click="onEditGraph"
+        >
+          Edit graph…
+        </button>
         <button class="btn btn-small btn-danger" @click="onDeletePanel">Delete panel</button>
       </div>
     </template>

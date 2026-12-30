@@ -43,6 +43,8 @@ class Panel(Base):
     sort_order: Mapped[int] = mapped_column(default=0)
     collapsed: Mapped[bool] = mapped_column(Boolean, default=False)
     layout: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # "graph" = node-graph widgets, "devices" = a resizable device-card grid.
+    panel_type: Mapped[str] = mapped_column(String(16), default="graph", server_default="graph")
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
 

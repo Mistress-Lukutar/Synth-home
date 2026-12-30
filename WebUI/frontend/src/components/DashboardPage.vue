@@ -4,7 +4,8 @@
     <div class="toolbar">
       <h2 class="panel-title">Dashboard</h2>
       <div class="toolbar-actions">
-        <button class="btn btn-secondary btn-small" @click="onAddPanel">+ Add Panel</button>
+        <button class="btn btn-secondary btn-small" @click="onAddPanel('graph')">+ Graph Panel</button>
+        <button class="btn btn-secondary btn-small" @click="onAddPanel('devices')">+ Devices Panel</button>
         <button
           class="btn btn-small edit-toggle"
           :class="{ active: dash.state.editMode }"
@@ -57,11 +58,12 @@ const editingPanel = computed(() => {
   return store.state.panels.find((p) => p.id === id)
 })
 
-async function onAddPanel(): Promise<void> {
-  const name = prompt('Panel name:', 'New Panel')
+async function onAddPanel(panelType: 'graph' | 'devices'): Promise<void> {
+  const defaultName = panelType === 'devices' ? 'Devices' : 'New Panel'
+  const name = prompt('Panel name:', defaultName)
   if (!name) return
   try {
-    await dash.createPanel(name)
+    await dash.createPanel(name, panelType)
   } catch {
     // Backend request failures are visible in the application log panel.
   }
