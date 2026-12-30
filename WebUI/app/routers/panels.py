@@ -42,6 +42,7 @@ async def create_panel(
         sort_order=req.sort_order,
         layout=req.layout.model_dump(),
         panel_type=req.panel_type,
+        device_ieee=req.device_ieee,
     )
     db.add(panel)
     await db.commit()
@@ -125,6 +126,7 @@ async def export_panel(
             "sort_order": panel.sort_order,
             "layout": panel.layout or {},
             "panel_type": panel.panel_type,
+            "device_ieee": panel.device_ieee,
         },
     }
 

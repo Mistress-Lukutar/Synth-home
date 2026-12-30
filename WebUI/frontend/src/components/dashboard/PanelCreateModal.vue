@@ -15,7 +15,9 @@
           </select>
         </label>
 
-        <label class="field">
+        <!-- Devices panels pick a device (panel name = device name);
+             graph panels take a free-form name. -->
+        <label v-if="panelType === 'graph'" class="field">
           <span>Name</span>
           <input
             ref="nameInput"
@@ -24,6 +26,15 @@
             placeholder="Panel name"
             @keydown.enter="onAdd"
           />
+        </label>
+        <label v-else class="field">
+          <span>Device</span>
+          <select v-model="deviceIeee">
+            <option value="" disabled>Select device…</option>
+            <option v-for="d in devices" :key="d.ieee" :value="d.ieee">
+              {{ d.name || d.ieee }}
+            </option>
+          </select>
         </label>
 
         <div class="props-title">Geometry (grid units)</div>
@@ -49,7 +60,7 @@
         <div class="props-title">Preview</div>
         <div class="preview-canvas" :style="canvasStyle">
           <div class="preview-panel" :style="rectStyle">
-            <span class="preview-name">{{ name || 'Panel' }}</span>
+            <span class="preview-name">{{ panelName || 'Panel' }}</span>
             <div v-if="panelType === 'devices'" class="preview-chips">
               <span v-for="i in 4" :key="i" class="preview-chip" />
             </div>
@@ -60,7 +71,7 @@
       </div>
 
       <div class="modal-footer">
-        <button class="btn btn-primary" :disabled="!name" @click="onAdd">Add</button>
+        <button class="btn btn-primary" :disabled="!canAdd" @click="onAdd">Add</button>
         <button class="btn btn-secondary" @click="$emit('close')">Close</button>
       </div>
     </div>
@@ -80,6 +91,7 @@ import {
   useDashboard,
 } from '../../composables/useDashboard'
 import type { Box, PanelCreatePayload } from '../../composables/useDashboard'
+import { useHubStore } from '../../composables/useHubStore'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -87,11 +99,27 @@ const emit = defineEmits<{
 }>()
 
 const dash = useDashboard()
+const hub = useHubStore()
 
 const panelType = ref<'graph' | 'devices'>('graph')
 const name = ref('')
+const deviceIeee = ref('')
 const box = ref<Box>({ x: 0, y: 0, w: PANEL_DEFAULT_W, h: PANEL_DEFAULT_H })
 const nameInput = ref<HTMLInputElement | null>(null)
+
+/** Known devices for the devices-type picker (live from the hub store). */
+const devices = computed(() => hub.state.devices)
+
+/** Effective panel name: free-form for graph, the device name for devices. */
+const panelName = computed(() => {
+  if (panelType.value === 'graph') return name.value
+  const d = devices.value.find((x) => x.ieee === deviceIeee.value)
+  return d ? d.name || d.ieee : ''
+})
+
+const canAdd = computed(() =>
+  panelType.value === 'graph' ? !!name.value : !!deviceIeee.value,
+)
 
 // Open on the first free canvas slot; the user can fine-tune the geometry.
 onMounted(() => {
@@ -121,11 +149,12 @@ const rectStyle = computed(() => ({
 }))
 
 function onAdd(): void {
-  if (!name.value) return
+  if (!canAdd.value) return
   emit('add', {
-    name: name.value,
+    name: panelName.value,
     panelType: panelType.value,
     box: clampBox(box.value, PANEL_MIN_W, PANEL_MIN_H),
+    deviceIeee: panelType.value === 'devices' ? deviceIeee.value : undefined,
   })
 }
 </script>

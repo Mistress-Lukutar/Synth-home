@@ -230,15 +230,17 @@ persist to the graph node `data.layout`. The Edit/View toggle switches
 between interacting with panels and moving/resizing them; in edit mode a
 properties sidebar edits the selected panel or widget.
 
-Panels come in two `Panel.panel_type` flavours (migration `e5f2a9c47b13`):
-`graph` (default) renders the node-graph widgets, `devices` renders the
-Devices-tab `DeviceCard` grid inside the panel box (scrollable auto-fill
-columns, frozen in edit/disabled modes, single column in compact view).
-Adding panels and renaming them are edit-mode-only actions: the toolbar's
-`+ Add Panel` button (hidden in view mode) opens `dashboard/PanelCreateModal.vue`
-— type, name and geometry fields with a scaled grid preview, seeded from
-`useDashboard.freeSlot()` — and renaming lives in the properties sidebar.
-The sidebar hides graph editing for devices panels.
+Panels come in two `Panel.panel_type` flavours (migrations `e5f2a9c47b13`,
+`b8d4e2f19a67`): `graph` (default) renders the node-graph widgets, `devices`
+renders one `DeviceCard` (the device named by `Panel.device_ieee`) inside the
+panel box (scrollable, frozen in edit/disabled modes, single column in
+compact view). Adding panels and renaming them are edit-mode-only actions:
+the toolbar's `+ Add Panel` button (hidden in view mode) opens
+`dashboard/PanelCreateModal.vue` — type, name and geometry fields with a
+scaled grid preview, seeded from `useDashboard.freeSlot()`; for devices the
+name field is replaced by a device picker and the panel name becomes the
+device name. Renaming lives in the properties sidebar, which hides graph
+editing for devices panels.
 
 View mode adapts to narrow viewports without touching the stored layouts.
 At or below 768 px (the app-wide mobile breakpoint, `COMPACT_MAX_WIDTH_PX`

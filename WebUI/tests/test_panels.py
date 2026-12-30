@@ -219,3 +219,20 @@ def test_create_panel_invalid_type(auth_client):
         "/api/panels", json={"name": "Bad", "panel_type": "widgets"}
     )
     assert response.status_code == 422
+
+
+def test_device_panel_stores_device_ieee(auth_client):
+    response = auth_client.post(
+        "/api/panels",
+        json={"name": "Plug", "panel_type": "devices", "device_ieee": "0x1234"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["panel_type"] == "devices"
+    assert data["device_ieee"] == "0x1234"
+
+
+def test_graph_panel_has_no_device_ieee(auth_client, sample_panel):
+    response = auth_client.get("/api/panels")
+    data = {p["id"]: p for p in response.json()}
+    assert data[sample_panel]["device_ieee"] is None

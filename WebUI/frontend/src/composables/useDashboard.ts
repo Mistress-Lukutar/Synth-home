@@ -51,6 +51,8 @@ export interface PanelCreatePayload {
   name: string
   panelType: 'graph' | 'devices'
   box: Box
+  /** Devices panels only: the selected device ieee (name = device name). */
+  deviceIeee?: string
 }
 
 export type Selection =
@@ -276,6 +278,7 @@ async function createPanel(
   name: string,
   panelType: 'graph' | 'devices' = 'graph',
   box?: Box,
+  deviceIeee?: string,
 ): Promise<number | null> {
   const slot = box ? clampBox(box, PANEL_MIN_W, PANEL_MIN_H) : findFreeSlot()
   const created = await api.createPanel({
@@ -284,6 +287,7 @@ async function createPanel(
     sort_order: sortedPanels.value.length,
     layout: { ...slot },
     panel_type: panelType,
+    device_ieee: deviceIeee ?? null,
   })
   await hub.loadPanels()
   const id: number | null = created?.id ?? null

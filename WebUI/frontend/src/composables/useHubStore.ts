@@ -22,8 +22,10 @@ export interface Panel {
   sort_order: number
   collapsed: boolean
   layout?: Record<string, any>
-  /** "graph" = node-graph widgets, "devices" = resizable device-card grid. */
+  /** "graph" = node-graph widgets, "devices" = a single device card. */
   panel_type: 'graph' | 'devices'
+  /** Devices panels only: ieee of the device the card renders. */
+  device_ieee?: string | null
   created_at?: string
   updated_at?: string
 }

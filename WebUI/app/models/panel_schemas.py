@@ -24,6 +24,8 @@ class PanelCreate(BaseModel):
     collapsed: bool = False
     layout: PanelLayout = Field(default_factory=PanelLayout)
     panel_type: Literal["graph", "devices"] = "graph"
+    # Devices panels only: the ieee the single device card renders.
+    device_ieee: str | None = Field(default=None, max_length=32)
 
 
 class PanelUpdate(BaseModel):
@@ -33,6 +35,7 @@ class PanelUpdate(BaseModel):
     collapsed: bool | None = None
     layout: PanelLayout | None = None
     panel_type: Literal["graph", "devices"] | None = None
+    device_ieee: str | None = Field(default=None, max_length=32)
 
 
 class PanelOut(BaseModel):
@@ -43,6 +46,7 @@ class PanelOut(BaseModel):
     collapsed: bool
     layout: dict | None
     panel_type: str
+    device_ieee: str | None
     created_at: datetime
     updated_at: datetime | None = None
 

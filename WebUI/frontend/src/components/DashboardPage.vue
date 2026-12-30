@@ -77,7 +77,7 @@ const editingPanel = computed(() => {
 
 async function onAddPanel(payload: PanelCreatePayload): Promise<void> {
   try {
-    await dash.createPanel(payload.name, payload.panelType, payload.box)
+    await dash.createPanel(payload.name, payload.panelType, payload.box, payload.deviceIeee)
     showAddModal.value = false
   } catch {
     // Backend request failures are visible in the application log panel.

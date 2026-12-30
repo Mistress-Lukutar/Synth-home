@@ -13,14 +13,12 @@
       </div>
     </div>
     <div class="panel-body">
-      <!-- Devices panel: the Devices-tab card grid, adapted to the panel box
-           (scrollable, auto-fill columns). Edit mode freezes interaction so
-           drags reach the canvas move/resize gestures. -->
+      <!-- Devices panel: the Devices-tab card of one device, adapted to the
+           panel box (scrollable). Edit mode freezes interaction so drags
+           reach the canvas move/resize gestures. -->
       <div v-if="isDevices" class="device-grid">
-        <div v-if="store.state.devices.length === 0" class="device-empty">
-          {{ store.state.isConnected ? 'No devices found' : 'Not connected' }}
-        </div>
-        <DeviceCard v-for="d in store.state.devices" :key="d.ieee" :device="d" />
+        <DeviceCard v-if="panelDevice" :device="panelDevice" />
+        <div v-else class="device-empty">Device not found</div>
       </div>
       <div v-else-if="loading" class="panel-loading">Loading…</div>
       <div v-else-if="uiNodes.length === 0" class="panel-placeholder">
@@ -191,8 +189,12 @@ const store = useHubStore()
 const dash = useDashboard()
 const cw = useCustomWidgets()
 
-/** Devices panels render the device-card grid instead of graph widgets. */
+/** Devices panels render one device card instead of graph widgets. */
 const isDevices = computed(() => props.panel.panel_type === 'devices')
+/** The device this panel renders (devices panels only). */
+const panelDevice = computed(() =>
+  store.state.devices.find((d) => d.ieee === props.panel.device_ieee),
+)
 const loading = ref(true)
 const graphNodes = ref<GraphNode[]>([])
 const inputValues = ref<Record<string, any>>({})
