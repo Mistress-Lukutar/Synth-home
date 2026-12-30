@@ -46,6 +46,13 @@ export const PANEL_MIN_H = 8
 export const WIDGET_MIN_W = 4
 export const WIDGET_MIN_H = 3
 
+/** Payload emitted by the add-panel modal. */
+export interface PanelCreatePayload {
+  name: string
+  panelType: 'graph' | 'devices'
+  box: Box
+}
+
 export type Selection =
   | { kind: 'panel'; panelId: number }
   | { kind: 'widget'; panelId: number; nodeId: string }
@@ -261,14 +268,21 @@ async function setWidgetData(
 
 /* ---- panel CRUD ---- */
 
-/** Create a panel at the first free slot; selects it. Returns its id. */
-async function createPanel(name: string, panelType: 'graph' | 'devices' = 'graph'): Promise<number | null> {
-  const box = findFreeSlot()
+/**
+ * Create a panel and select it; returns its id. Without an explicit box the
+ * first free slot is used; the add-panel modal passes its chosen geometry.
+ */
+async function createPanel(
+  name: string,
+  panelType: 'graph' | 'devices' = 'graph',
+  box?: Box,
+): Promise<number | null> {
+  const slot = box ? clampBox(box, PANEL_MIN_W, PANEL_MIN_H) : findFreeSlot()
   const created = await api.createPanel({
     name,
     is_enabled: true,
     sort_order: sortedPanels.value.length,
-    layout: { ...box },
+    layout: { ...slot },
     panel_type: panelType,
   })
   await hub.loadPanels()
@@ -400,6 +414,7 @@ export function useDashboard() {
     compact,
     displayPanels,
     boxOf,
+    freeSlot: findFreeSlot,
     createPanel,
     deletePanel,
     patchPanel,

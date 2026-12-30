@@ -1,28 +1,16 @@
 <template>
   <div class="panel-card" :class="{ disabled: !panel.is_enabled, editing: editMode, flow: flow }">
     <div class="panel-card-header">
-      <template v-if="editMode">
-        <!-- Edit mode: the properties sidebar owns everything; name is read-only. -->
-        <h3 class="panel-name static">{{ panel.name }}</h3>
-      </template>
-      <template v-else>
-        <div class="panel-header-left">
-          <input
-            v-if="editingName"
-            v-model="nameEdit"
-            ref="nameInput"
-            class="panel-name-input"
-            @blur="finishRename"
-            @keyup.enter="finishRename"
-          />
-          <h3 v-else class="panel-name editable" @click="startRename">{{ panel.name }}</h3>
-        </div>
-        <div class="panel-actions">
-          <button class="btn-icon" title="Toggle enabled" @click="toggleEnabled">
-            {{ panel.is_enabled ? '●' : '○' }}
-          </button>
-        </div>
-      </template>
+      <!-- The name is read-only here in both modes; renaming happens in the
+           edit-mode properties sidebar. -->
+      <div class="panel-header-left">
+        <h3 class="panel-name">{{ panel.name }}</h3>
+      </div>
+      <div v-if="!editMode" class="panel-actions">
+        <button class="btn-icon" title="Toggle enabled" @click="toggleEnabled">
+          {{ panel.is_enabled ? '●' : '○' }}
+        </button>
+      </div>
     </div>
     <div class="panel-body">
       <!-- Devices panel: the Devices-tab card grid, adapted to the panel box
@@ -205,9 +193,6 @@ const cw = useCustomWidgets()
 
 /** Devices panels render the device-card grid instead of graph widgets. */
 const isDevices = computed(() => props.panel.panel_type === 'devices')
-const editingName = ref(false)
-const nameEdit = ref('')
-const nameInput = ref<HTMLInputElement | null>(null)
 const loading = ref(true)
 const graphNodes = ref<GraphNode[]>([])
 const inputValues = ref<Record<string, any>>({})
@@ -415,20 +400,6 @@ function customConfigFor(node: GraphNode): Record<string, any> {
 /** A custom widget button press: forward {button: port} to the graph node. */
 function onCustomButton(nodeId: string, port: string): void {
   void onInputChange(nodeId, { button: port })
-}
-
-function startRename() {
-  nameEdit.value = props.panel.name
-  editingName.value = true
-  setTimeout(() => nameInput.value?.focus(), 0)
-}
-
-function finishRename() {
-  editingName.value = false
-  const trimmed = nameEdit.value.trim()
-  if (trimmed && trimmed !== props.panel.name) {
-    emit('update', props.panel.id, { name: trimmed })
-  }
 }
 
 function toggleEnabled() {
@@ -710,23 +681,6 @@ function onWidgetHandleUp(e: PointerEvent): void {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.panel-name.editable {
-  cursor: pointer;
-}
-.panel-name.editable:hover {
-  color: #00ff88;
-}
-
-.panel-name-input {
-  flex: 1;
-  background: rgba(0,0,0,0.3);
-  border: 1px solid rgba(0,255,136,0.3);
-  border-radius: 6px;
-  padding: 4px 8px;
-  color: #fff;
-  font-size: 0.95rem;
-  outline: none;
 }
 
 .panel-actions {

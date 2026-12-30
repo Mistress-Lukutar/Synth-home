@@ -4,8 +4,15 @@
     <div class="toolbar">
       <h2 class="panel-title">Dashboard</h2>
       <div class="toolbar-actions">
-        <button class="btn btn-secondary btn-small" @click="onAddPanel('graph')">+ Graph Panel</button>
-        <button class="btn btn-secondary btn-small" @click="onAddPanel('devices')">+ Devices Panel</button>
+        <!-- Adding panels is an edit-mode action: the button (and its modal)
+             is hidden in view mode. -->
+        <button
+          v-if="dash.state.editMode"
+          class="btn btn-secondary btn-small"
+          @click="showAddModal = true"
+        >
+          + Add Panel
+        </button>
         <button
           class="btn btn-small edit-toggle"
           :class="{ active: dash.state.editMode }"
@@ -37,19 +44,29 @@
       @close="dash.requestEditGraph(null)"
       @saved="onGraphSaved"
     />
+
+    <!-- Add-panel modal (edit mode only) -->
+    <PanelCreateModal
+      v-if="showAddModal"
+      @close="showAddModal = false"
+      @add="onAddPanel"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useHubStore } from '../composables/useHubStore'
 import { useDashboard } from '../composables/useDashboard'
 import DashboardCanvas from './DashboardCanvas.vue'
 import PropertiesSidebar from './dashboard/PropertiesSidebar.vue'
+import PanelCreateModal from './dashboard/PanelCreateModal.vue'
+import type { PanelCreatePayload } from '../composables/useDashboard'
 import NodeEditor from './NodeEditor.vue'
 
 const store = useHubStore()
 const dash = useDashboard()
+const showAddModal = ref(false)
 
 /** Panel whose graph editor is open; undefined closes the modal. */
 const editingPanel = computed(() => {
@@ -58,12 +75,10 @@ const editingPanel = computed(() => {
   return store.state.panels.find((p) => p.id === id)
 })
 
-async function onAddPanel(panelType: 'graph' | 'devices'): Promise<void> {
-  const defaultName = panelType === 'devices' ? 'Devices' : 'New Panel'
-  const name = prompt('Panel name:', defaultName)
-  if (!name) return
+async function onAddPanel(payload: PanelCreatePayload): Promise<void> {
   try {
-    await dash.createPanel(name, panelType)
+    await dash.createPanel(payload.name, payload.panelType, payload.box)
+    showAddModal.value = false
   } catch {
     // Backend request failures are visible in the application log panel.
   }
