@@ -17,7 +17,7 @@
            panel box (scrollable). Edit mode freezes interaction so drags
            reach the canvas move/resize gestures. -->
       <div v-if="isDevices" class="device-grid">
-        <DeviceCard v-if="panelDevice" :device="panelDevice" />
+        <DeviceCard v-if="panelDevice" :device="panelDevice" embedded />
         <div v-else class="device-empty">Device not found</div>
       </div>
       <div v-else-if="loading" class="panel-loading">Loading…</div>
