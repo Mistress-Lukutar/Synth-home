@@ -492,7 +492,10 @@ async function setCt(epId: number, ct: number) {
 }
 .device-card:hover { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.2); }
 .device-card.offline { opacity: 0.6; background: rgba(0,0,0,0.15); border-color: rgba(255,255,255,0.05); }
-/* Embedded in a dashboard panel: no card chrome, panel background shows through. */
+/* Embedded in a dashboard panel: no card chrome, panel background shows
+ * through; the info row (name/ieee/online) is hidden — the panel header
+ * already shows the name. */
+.device-card.embedded .device-info { display: none; }
 .device-card.embedded { background: transparent; border: none; padding: 0; }
 .device-card.embedded:hover { background: transparent; border-color: transparent; }
 .device-card.offline.embedded { background: transparent; border-color: transparent; }
