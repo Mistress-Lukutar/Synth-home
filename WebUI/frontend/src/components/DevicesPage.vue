@@ -218,10 +218,9 @@ onMounted(loadGroups)
   gap: 20px;
 }
 .control-panel {
-  background: rgba(255,255,255,0.05);
+  background: #252525;
   border-radius: 12px;
   padding: 20px;
-  backdrop-filter: blur(10px);
   transition: opacity 0.3s;
   display: flex;
   flex-direction: column;

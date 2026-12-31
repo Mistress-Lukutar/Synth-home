@@ -823,7 +823,7 @@ onMounted(loadApiKeys)
 
 .settings-search .search-input {
   width: 100%;
-  background: rgba(0, 0, 0, 0.3);
+  background: #121212;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
   color: #fff;
@@ -926,7 +926,7 @@ onMounted(loadApiKeys)
 .settings-actions { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 
 .form-input {
-  background: rgba(0, 0, 0, 0.3);
+  background: #121212;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
   color: #fff;
@@ -984,7 +984,7 @@ onMounted(loadApiKeys)
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: rgba(0, 0, 0, 0.2);
+  background: #151515;
   border-radius: 8px;
   padding: 10px 12px;
 }

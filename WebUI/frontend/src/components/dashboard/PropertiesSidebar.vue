@@ -459,7 +459,7 @@ function setWidgetRotation(rot: Rotation): void {
 .props-sidebar {
   width: 300px;
   flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.05);
+  background: #252525;
   border-radius: 12px;
   padding: 16px;
   display: flex;

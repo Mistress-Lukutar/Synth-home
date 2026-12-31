@@ -93,7 +93,7 @@ watch(() => store.state.logRecords.length, async () => {
 .log-filter {
   width: 240px;
   max-width: 100%;
-  background: rgba(0, 0, 0, 0.3);
+  background: #121212;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
   color: #fff;
@@ -122,7 +122,7 @@ watch(() => store.state.logRecords.length, async () => {
   height: 420px;
   max-height: 60vh;
   overflow-y: auto;
-  background: rgba(0, 0, 0, 0.3);
+  background: #121212;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
   padding: 8px 10px;

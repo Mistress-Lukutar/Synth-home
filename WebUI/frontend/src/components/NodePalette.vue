@@ -87,7 +87,7 @@ const filteredGroups = computed(() => {
   display: flex;
   flex-direction: column;
   width: 240px;
-  background: rgba(0, 0, 0, 0.4);
+  background: #121212;
   border-right: 1px solid rgba(255, 255, 255, 0.05);
   height: 100%;
   overflow: hidden;

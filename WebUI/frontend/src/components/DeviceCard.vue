@@ -481,7 +481,7 @@ async function setCt(epId: number, ct: number) {
 
 <style scoped>
 .device-card {
-  background: rgba(0,0,0,0.2);
+  background: #1e1e1e;
   border: 1px solid rgba(255,255,255,0.1);
   border-radius: 10px;
   padding: 12px 16px;
@@ -490,8 +490,8 @@ async function setCt(epId: number, ct: number) {
   gap: 12px;
   transition: all 0.2s;
 }
-.device-card:hover { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.2); }
-.device-card.offline { opacity: 0.6; background: rgba(0,0,0,0.15); border-color: rgba(255,255,255,0.05); }
+.device-card:hover { background: #303030; border-color: rgba(255,255,255,0.2); }
+.device-card.offline { opacity: 0.6; background: #1f1f1f; border-color: rgba(255,255,255,0.05); }
 /* Embedded in a dashboard panel: no card chrome, panel background shows
  * through; the info row (name/ieee/online) is hidden — the panel header
  * already shows the name. */

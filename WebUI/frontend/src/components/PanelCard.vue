@@ -648,10 +648,9 @@ function onWidgetHandleUp(e: PointerEvent): void {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(255,255,255,0.05);
+  background: #252525;
   border-radius: 12px;
   padding: 12px;
-  backdrop-filter: blur(10px);
   overflow: hidden;
   transition: opacity 0.3s;
 }

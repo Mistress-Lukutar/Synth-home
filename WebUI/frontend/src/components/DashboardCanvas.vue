@@ -463,9 +463,6 @@ async function onHandlePointerUp(e: PointerEvent): Promise<void> {
 .panel-slot.related {
   outline: 1px solid rgba(0, 255, 136, 0.4);
 }
-.panel-slot.disabled {
-  opacity: 0.5;
-}
 
 /* PanelCard fills its slot (class falls through to the child root). */
 .panel-slot > .slot-card {
